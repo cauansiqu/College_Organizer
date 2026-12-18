@@ -1,4 +1,4 @@
-import { ScrollViewStyleReset } from 'expo-router/html';
+import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import { type PropsWithChildren } from 'react';
 
 // Web-only HTML shell for every page in the static export (see CLAUDE.md
@@ -18,8 +18,13 @@ html, body, #root { height: 100%; }
 `;
 
 export default function Root({ children }: PropsWithChildren) {
+  // Since SDK 58, Expo passes the app's <script> tags and styles through this
+  // hook, and a custom shell must render them itself. Without them the page is
+  // static HTML with no JavaScript, stuck on the loading spinner.
+  const { htmlAttributes, headNodes, bodyAttributes, bodyNodes } = useServerDocumentContext();
+
   return (
-    <html lang="en">
+    <html lang="en" {...htmlAttributes}>
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
@@ -43,8 +48,12 @@ export default function Root({ children }: PropsWithChildren) {
         {/* Disables body scrolling on web so ScrollView behaves like native. */}
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: viewportFill }} />
+        {headNodes}
       </head>
-      <body>{children}</body>
+      <body {...bodyAttributes}>
+        {children}
+        {bodyNodes}
+      </body>
     </html>
   );
 }
