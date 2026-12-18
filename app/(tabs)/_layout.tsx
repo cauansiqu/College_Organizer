@@ -25,7 +25,9 @@ export default function Layout() {
           title: 'Home',
           tabBarLabel: 'Home',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home" size={size} color={color} />
+            // SDK 58: RN's ColorValue (includes null) is wider than these icons accept.
+            // Safe cast — our tab colors are always hex strings from constants/theme.ts.
+            <Ionicons name="home" size={size} color={color as string} />
           ),
         }}
       />
@@ -35,7 +37,7 @@ export default function Layout() {
           title: 'Plan',
           tabBarLabel: 'Plan',
           tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="event-note" size={size} color={color} />
+            <MaterialIcons name="event-note" size={size} color={color as string} />
           ),
         }}
       />
@@ -55,7 +57,7 @@ export default function Layout() {
           title: 'Assignments',
           tabBarLabel: 'Assignments',
           tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="assignment" size={size} color={color} />
+            <MaterialIcons name="assignment" size={size} color={color as string} />
           ),
         }}
       />
@@ -65,7 +67,7 @@ export default function Layout() {
           title: 'Grades',
           tabBarLabel: 'Grades',
           tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="grade" size={size} color={color} />
+            <MaterialIcons name="grade" size={size} color={color as string} />
           ),
         }}
       />
