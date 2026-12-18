@@ -5,7 +5,7 @@ import { notify } from '../utils/alerts';
 import { Assignment, Category, Course } from '../types';
 import { fonts, priorityColors, type ThemeColors } from '../constants/theme';
 import { useTheme } from '../context/ThemeContext';
-import { getAssignmentPercentage } from '../utils/grades';
+import { formatPercentage, getAssignmentPercentage } from '../utils/grades';
 import { formatDisplayDate } from '../utils/dates';
 import { isSynced, syncLabel } from '../utils/sync';
 
@@ -203,7 +203,7 @@ export default function AssignmentFormModal({
               keyboardType="numeric"
             />
             {previewPercentage != null && (
-              <Text style={styles.pointsPreview}>{Math.round(previewPercentage)}%</Text>
+              <Text style={styles.pointsPreview}>{formatPercentage(previewPercentage)}</Text>
             )}
           </View>
 
