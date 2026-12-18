@@ -15,9 +15,9 @@ runs on iOS, Android, and in a browser.
 - **Add short comments to new code** so it's understandable later.
 - **Point out potential bugs proactively**, including in code I've already
   written — don't just answer the narrow question asked.
-- **Verify before claiming something works.** Run `npx tsc --noEmit` and
-  `npm run lint` after changes and report the actual result. Don't say a fix
-  works without checking. (`npm run lint` covers every folder; plain
+- **Verify before claiming something works.** Run `npx tsc --noEmit`,
+  `npm run lint` and `npm test` after changes and report the actual result.
+  Don't say a fix works without checking. (`npm run lint` covers every folder; plain
   `npx expo lint` skips most of them.)
 - **Keep dependencies minimal.** Don't add a library unless it's genuinely
   necessary and you've explained why.
@@ -36,7 +36,7 @@ runs on iOS, Android, and in a browser.
 | Backend | Supabase Postgres — courses/assignments/categories plus the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta), scoped per user via RLS |
 | Notifications | `expo-notifications` — local (on-device) scheduled reminders only, mobile only (iOS/Android); no push server |
 | Web hosting | Vercel — live at college-organizer-virid.vercel.app (env vars and build config are set in Vercel's dashboard, not in this repo) |
-| CI | GitHub Actions (type-check + lint on push to main) |
+| CI | GitHub Actions (type-check + lint + tests on pull requests and push to main) |
 
 ---
 
@@ -48,6 +48,7 @@ npx expo start -c       # start with cache cleared (needed after env/config chan
 npx tsc --noEmit        # type-check — must pass with zero errors
 npm run lint            # lint every folder — must pass with zero warnings
                         # (plain `npx expo lint` skips most folders)
+npm test                # unit tests (utils/**/*.test.ts) — must all pass
 npx expo export -p web  # production web build (also runs the Node pre-render step)
 ```
 
@@ -106,6 +107,7 @@ utils/dates.ts             parseLocalDate() — the ONLY correct way to parse da
 utils/alerts.ts            notify() / confirmDestructive() — cross-platform alerts
 utils/grades.ts            Grade math — percentage/letter-grade calculation,
                            weighted category averaging
+utils/grades.test.ts       Unit tests for grades.ts (Node's built-in test runner)
 utils/plan.ts              Date and label helpers for the Plan tab
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
 lib/notifications.ts       Due-date reminder scheduling via expo-notifications
@@ -392,5 +394,4 @@ policies scoping every row to `auth.uid() = user_id`.
 
 ## What's next
 
-- Unit tests for the grade math in `utils/grades.ts`
 - A standalone mobile build (EAS) so the app runs without the dev server

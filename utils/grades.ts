@@ -1,4 +1,4 @@
-import { Assignment, Category, Course } from "../types";
+import type { Assignment, Category, Course } from "../types";
 
 export type GradeThresholds = {
     gradeAMin: number;
@@ -67,10 +67,13 @@ export function summarizeGrades(assignments: Assignment[]): CourseGradeSummary {
 }
 
 export function getLetterGrade(percentage: number, thresholds: GradeThresholds): LetterGrade {
-    if (percentage >= thresholds.gradeAMin) return "A";
-    if (percentage >= thresholds.gradeBMin) return "B";
-    if (percentage >= thresholds.gradeCMin) return "C";
-    if (percentage >= thresholds.gradeDMin) return "D";
+    // Floating point can leave an exact 90 as 89.99999999999999, just under the
+    // cutoff. Rounding to 6 decimals fixes that, and 89.99 still stays a B.
+    const rounded = Math.round(percentage * 1e6) / 1e6;
+    if (rounded >= thresholds.gradeAMin) return "A";
+    if (rounded >= thresholds.gradeBMin) return "B";
+    if (rounded >= thresholds.gradeCMin) return "C";
+    if (rounded >= thresholds.gradeDMin) return "D";
     return "F";
 }
 
