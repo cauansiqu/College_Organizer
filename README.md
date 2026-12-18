@@ -45,7 +45,7 @@ your own private copy of the sample data.
 | Backend | Supabase: Postgres, Auth, Row Level Security |
 | Notifications | `expo-notifications`, scheduled on the device |
 | Web hosting | Vercel |
-| CI | GitHub Actions: type-check and lint on every push to `main` |
+| CI | GitHub Actions: type-check, lint and tests on every pull request and push to `main` |
 
 ## How it's built
 
@@ -124,12 +124,13 @@ Checks that CI runs:
 ```bash
 npx tsc --noEmit
 npm run lint
+npm test
 ```
 
 ## Limitations and what's next
 
-- No automated tests yet. Correctness rests on the type-checker, lint, and
-  manual testing. Unit tests for the grade math are the first planned.
+- Automated tests cover the grade math only. Everything else rests on the
+  type-checker, lint, and manual testing.
 - The native app isn't published to the app stores, so on a phone the live
   version is the website.
 - Reminders are local to the device and don't run on web.

@@ -35,3 +35,7 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Unit tests, using Node's built-in test runner
+      - name: Test
+        run: npm test
+
