@@ -5,6 +5,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*'],
+    // Generated files: the web build and Expo's own types/cache
+    ignores: ['dist/*', '.expo/*'],
   },
 ]);
