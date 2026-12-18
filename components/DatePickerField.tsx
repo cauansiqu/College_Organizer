@@ -3,17 +3,13 @@ import { View, Text, TouchableOpacity, Platform, TextInput, StyleSheet } from 'r
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { type ThemeColors } from '../constants/theme';
 import { useTheme } from '../context/ThemeContext';
+import { toLocalISODate } from '../utils/dates';
 
 type Props = {
   value: string;           // ISO date string e.g. "2025-12-01"
   onChange: (date: string) => void;
   label?: string;
 };
-
-// Converts a Date object → "YYYY-MM-DD" string for storage
-function toISODate(date: Date): string {
-  return date.toISOString().split('T')[0];
-}
 
 // Converts "YYYY-MM-DD" → a readable label e.g. "Dec 1, 2025"
 function toDisplayLabel(dateStr: string): string {
@@ -101,12 +97,17 @@ export default function DatePickerField({ value, onChange, label }: Props) {
           // iOS: match the app theme. (Android's dialog follows the native
           // app theme, which ThemeContext sets via Appearance.setColorScheme.)
           themeVariant={scheme}
-          onChange={(event, selectedDate) => {
+          onValueChange={(_event, selectedDate) => {
             setShow(false); // close after picking on Android
-            if (selectedDate) {
-              onChange(toISODate(selectedDate));
-            }
+            // Must use the LOCAL calendar day: for a new assignment the picked
+            // Date carries the current time, and toISOString() would convert
+            // to UTC and save tomorrow's date on US evenings (gotcha #2).
+            onChange(toLocalISODate(selectedDate));
           }}
+          // Cancel is handled separately: the library's old onChange fired on
+          // cancel too (with the original value), which silently saved today's
+          // date on a new assignment. onDismiss only closes the picker.
+          onDismiss={() => setShow(false)}
         />
       )}
     </View>
