@@ -29,10 +29,10 @@ runs on iOS, Android, and in a browser.
 
 | Layer | Choice |
 |---|---|
-| Framework | Expo (React Native) + Expo Router (file-based routing) |
+| Framework | Expo SDK 58 (React Native) + Expo Router (file-based routing) |
 | Language | TypeScript (strict mode on) |
-| Local storage | AsyncStorage (Supabase auth session only — app data lives in Supabase) |
-| Backend | Supabase Postgres — courses/assignments/categories, scoped per user via RLS |
+| Local storage | AsyncStorage (Supabase auth session, theme choice, and the "Show work shifts" toggle — all app data lives in Supabase) |
+| Backend | Supabase Postgres — courses/assignments/categories plus the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta), scoped per user via RLS |
 | Notifications | `expo-notifications` — local (on-device) scheduled reminders only, mobile only (iOS/Android); no push server |
 | Web hosting | Vercel — live at college-organizer-virid.vercel.app (env vars and build config are set in Vercel's dashboard, not in this repo) |
 | CI | GitHub Actions (type-check + lint on push to main) |
@@ -65,6 +65,8 @@ app/                       Every screen (Expo Router: folder names = routes)
     _layout.tsx            The bottom tab bar itself
     index.tsx              HOME tab — dashboard: stats, overdue, due-this-week,
                            high priority, course chips, sign out
+    plan.tsx               PLAN tab — 14-day agenda (today through today + 14),
+                           or a week board at 900px and wider
     courses.tsx            COURSES tab — list/add/delete courses
     assignments.tsx        ASSIGNMENTS tab — calendar + sortable checklist
     grades.tsx             GRADES tab — per-course weighted averages, letter
@@ -83,20 +85,32 @@ components/
                            calendar or day list) — mark complete, edit, delete
   GradeThresholdsModal.tsx  Edit a course's letter-grade cutoffs and manage
                            its weighted grade categories (add/edit/delete)
+  PlanDayCard.tsx          One day's card in the Plan agenda (due items, plan
+                           tasks, shifts)
+  PlanItems.tsx            DueItem / ShiftItem rows shared by the Plan views
+  PlanTaskRow.tsx          A single checkable plan task
+  WeekBoard.tsx            Wide-screen (900px+) week board for the Plan tab
 
 storage/storage.ts         ALL data reads/writes. Every screen goes through this
                            file — queries Supabase, scoped to the logged-in user.
-types/index.ts             Course, Assignment, and Category type definitions
+types/index.ts             Course, Assignment, and Category type definitions, plus
+                           the planner types (PlanTask, WorkShift, PlannerChange,
+                           PlannerMeta)
 constants/theme.ts         All colors and fonts, defined once
 context/ThemeContext.tsx   Theme provider — System/Light/Dark saved per device
-utils/dates.ts             parseLocalDate() — the ONLY correct way to parse dates
+utils/dates.ts             parseLocalDate() — the ONLY correct way to parse dates;
+                           also toLocalISODate() (Date → "YYYY-MM-DD") and
+                           daysUntil()
 utils/alerts.ts            notify() / confirmDestructive() — cross-platform alerts
 utils/grades.ts            Grade math — percentage/letter-grade calculation,
                            weighted category averaging
+utils/plan.ts              Date and label helpers for the Plan tab
+utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
 lib/notifications.ts       Due-date reminder scheduling via expo-notifications
                            (mobile only — no-ops on web, see gotcha #10)
 lib/demo.ts                seedDemoData() — sample courses/assignments for
                            "Try the demo" (see "Demo mode" below)
+lib/showWorkShifts.ts      Per-device toggle for showing shifts on the calendar
 
 supabase/migrations/       Version-controlled schema — source of truth, see gotcha #8
 ```
@@ -116,6 +130,11 @@ A date-only string is parsed as **UTC midnight**, which shifts back a day in
 any timezone behind UTC (all of the US). This caused Home and Assignments to
 disagree about whether something was due "today" or "tomorrow."
 **Always use `parseLocalDate()` from `utils/dates.ts`.**
+
+The opposite direction has the same trap: never turn a `Date` into a calendar
+day with `toISOString().split('T')[0]`. `toISOString()` converts to UTC first,
+so in a US evening it saves *tomorrow's* date. **Use `toLocalISODate()`.**
+`toISOString()` is still fine for full timestamps, like the work shift queries.
 
 ### 3. Due dates are stored as `YYYY-MM-DD`, displayed as `MM-DD-YYYY`
 Storage format must stay ISO so string sorting (`localeCompare`) and date math
@@ -164,9 +183,12 @@ folder is the source of truth.
 ### 9. CI pins Node 24 — don't relax it back to a default version
 `npm ci` in GitHub Actions failed while `npm install` worked fine locally,
 because the CI runner's default Node 20 bundles npm 10, which can't read a
-`package-lock.json` written by npm 11 (the version installed locally).
-`.github/workflows/CI.yml` pins `node-version: 24` to match the local npm
-version — keep the two in sync if either one is upgraded.
+`package-lock.json` written by npm 11 (the version installed locally at the
+time). `.github/workflows/CI.yml` pins `node-version: 24` for that reason —
+keep the pin. Local npm is now 12.1.0 while CI's Node 24 still uses npm 11,
+and a lock file written by npm 12.1.0 passed CI in Dec 2026 (PR #2), so that
+mismatch is fine for now. If `npm ci` starts failing in CI after a local npm
+upgrade, check this first.
 
 ### 10. Due-date reminders are local-only and mobile-only, on purpose
 `lib/notifications.ts` schedules reminders via `expo-notifications`'
@@ -193,6 +215,25 @@ tags (`black-translucent` status bar, safe because headers pad by the top
 inset). It only runs in Node during `expo export`, so it must never import
 the Supabase client, the theme context, or anything touching `window`.
 
+### 12. Date picker: use `onValueChange` + `onDismiss`, never the picker's `onChange`
+In `DatePickerField.tsx`, the native picker (`@react-native-community/datetimepicker`)
+must use `onValueChange` for a picked date and `onDismiss` for cancel. The
+picker's deprecated `onChange` also fires on cancel with the original value,
+which set today's date on new assignments. (`DatePickerField`'s own `onChange`
+prop — its callback to the parent form — is unrelated and fine.)
+
+### 13. Expo SDK upgrades
+- The App Store's Expo Go only runs the latest SDK, so upgrades are forced,
+  not optional.
+- Do them on a branch with a pull request, because `main` deploys to the
+  live site.
+- If `npx expo install --fix` fails with ERESOLVE, delete `node_modules` and
+  `package-lock.json`, run `npm install`, then run `--fix` again. Never use
+  `--force` or `--legacy-peer-deps`.
+- On Windows, delete `node_modules` with Git Bash's `rm -rf`, because
+  PowerShell's `Remove-Item` can fail on long paths.
+- Finish with `npx expo-doctor` and a test on a real phone.
+
 ---
 
 ## Current state
@@ -209,11 +250,20 @@ reminder notifications on mobile (5/3/1 days before, plus due-day morning).
 **Data now lives in Supabase Postgres, scoped per user.** `storage.ts` reads
 and writes `courses`/`assignments` through the logged-in user's session, and
 Row Level Security policies (`auth.uid() = user_id`) enforce that scoping at
-the database level, not just in the app. AsyncStorage is now only used for
-the Supabase auth session itself (via `lib/supabase.ts`) — it no longer holds
-any course/assignment data. Signing in as a different user now correctly
-shows that user's own (empty, unless they've added data) courses and
-assignments, not anyone else's.
+the database level, not just in the app. AsyncStorage now only holds the
+Supabase auth session (via `lib/supabase.ts`), the theme choice
+(`context/ThemeContext.tsx`), and the "Show work shifts" toggle
+(`lib/showWorkShifts.ts`) — it no longer holds any app data. Signing in as a
+different user now correctly shows that user's own (empty, unless they've
+added data) courses and assignments, not anyone else's.
+
+**Semester planner.** The Plan tab shows due items, plan tasks, work shifts
+and recent changes. The app only READS planner data, apart from checking off
+plan tasks (`setPlanTaskCompleted`). Nothing in this repo creates plan tasks,
+shifts, changes or sync times — they're written by a sync that runs outside
+the repo. Synced assignments (`source` other than `'manual'`, see
+`utils/sync.ts`) have their title, due date and course locked in the edit
+form. Demo accounts have no planner data, so their Plan tab is empty.
 
 **Demo mode.** The login screen's "Try the demo" button calls
 `supabase.auth.signInAnonymously()` — no account or email needed. Seeding is
@@ -276,7 +326,7 @@ create table categories (
   user_id uuid not null references auth.users(id) on delete cascade
 );
 
--- Semester Planner tables (schema only so far; no app code uses them yet)
+-- Semester Planner tables
 create table plan_tasks (       -- day-by-day plan
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -331,3 +381,4 @@ policies scoping every row to `auth.uid() = user_id`.
 
 - Unit tests for the grade math in `utils/grades.ts`
 - A standalone mobile build (EAS) so the app runs without the dev server
+- Seed sample plan tasks and shifts in `lib/demo.ts`
