@@ -17,8 +17,10 @@ import {
 import { Assignment, Category, Course } from '../../types';
 import {
   GradeThresholds,
+  formatPercentage,
   getAssignmentPercentage,
   getLetterGrade,
+  meetsCutoff,
   summarizeCourse,
   summarizeGrades,
   thresholdsFromCourse,
@@ -231,7 +233,7 @@ export default function GradesScreen() {
                     <View style={styles.headerActions}>
                       {result.percentage != null && letter && (
                         <View style={styles.gradeBadge}>
-                          <Text style={styles.gradePercent}>{Math.round(result.percentage)}%</Text>
+                          <Text style={styles.gradePercent}>{formatPercentage(result.percentage)}</Text>
                           <Text style={styles.gradeLetter}>{letter}</Text>
                         </View>
                       )}
@@ -251,7 +253,7 @@ export default function GradesScreen() {
                       <View style={styles.breakdown}>
                         {result.categoryBreakdown.map((b) => {
                           const graded = b.percentage != null;
-                          const strong = graded && (b.percentage as number) >= course.gradeBMin;
+                          const strong = graded && meetsCutoff(b.percentage as number, course.gradeBMin);
                           const barColor = graded ? (strong ? colors.success : colors.warning) : colors.border;
                           return (
                             <View key={b.category.id} style={styles.breakdownRow}>
@@ -273,7 +275,7 @@ export default function GradesScreen() {
                                   graded ? { color: strong ? colors.success : colors.warning } : styles.rowPercentUngraded,
                                 ]}
                               >
-                                {graded ? `${Math.round(b.percentage as number)}%` : '—'}
+                                {graded ? formatPercentage(b.percentage as number) : '—'}
                               </Text>
                             </View>
                           );
@@ -289,7 +291,7 @@ export default function GradesScreen() {
                         const percentage = getAssignmentPercentage(assignment);
                         const isGraded = percentage != null;
                         const uncounted = result.hasCategories && isGraded && assignment.categoryId == null;
-                        const strong = isGraded && percentage >= course.gradeBMin;
+                        const strong = isGraded && meetsCutoff(percentage, course.gradeBMin);
                         const rowError = rowErrors[assignment.id];
                         const assignmentCategory = categories.find((c) => c.id === assignment.categoryId);
 
@@ -340,7 +342,7 @@ export default function GradesScreen() {
                                     : styles.rowPercentUngraded,
                                 ]}
                               >
-                                {isGraded ? `${Math.round(percentage)}%` : 'ungraded'}
+                                {isGraded ? formatPercentage(percentage) : 'ungraded'}
                               </Text>
                             </View>
                             {rowError && <Text style={styles.rowError}>{rowError}</Text>}
@@ -410,7 +412,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   breakdownWeight: { width: 36, fontSize: 11, fontFamily: fonts.mono, color: colors.muted },
   progressTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: 3 },
-  breakdownPercent: { width: 44, fontSize: 12, fontFamily: fonts.mono, textAlign: 'right' },
+  breakdownPercent: { width: 52, fontSize: 12, fontFamily: fonts.mono, textAlign: 'right' },
   rowWrap: { gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   rowError: { fontSize: 11, color: colors.danger },

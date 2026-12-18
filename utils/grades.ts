@@ -66,14 +66,29 @@ export function summarizeGrades(assignments: Assignment[]): CourseGradeSummary {
     };
 }
 
+// Floating point can leave an exact 90 as 89.99999999999999, just under the
+// cutoff. Rounding to 6 decimals fixes that, and 89.99 still stays a B.
+// Returns whole millionths of a percent (90 -> 90000000).
+function toMillionths(percentage: number): number {
+    return Math.round(percentage * 1e6);
+}
+
+// Use this instead of a plain >= when comparing a percentage to a cutoff.
+export function meetsCutoff(percentage: number, cutoff: number): boolean {
+    return toMillionths(percentage) / 1e6 >= cutoff;
+}
+
+// "89.6%", or "90%" for whole numbers. Cuts off after one decimal instead of
+// rounding, because rounding would show 89.96 as 90% next to a B.
+export function formatPercentage(percentage: number): string {
+    return `${Math.floor(toMillionths(percentage) / 1e5) / 10}%`;
+}
+
 export function getLetterGrade(percentage: number, thresholds: GradeThresholds): LetterGrade {
-    // Floating point can leave an exact 90 as 89.99999999999999, just under the
-    // cutoff. Rounding to 6 decimals fixes that, and 89.99 still stays a B.
-    const rounded = Math.round(percentage * 1e6) / 1e6;
-    if (rounded >= thresholds.gradeAMin) return "A";
-    if (rounded >= thresholds.gradeBMin) return "B";
-    if (rounded >= thresholds.gradeCMin) return "C";
-    if (rounded >= thresholds.gradeDMin) return "D";
+    if (meetsCutoff(percentage, thresholds.gradeAMin)) return "A";
+    if (meetsCutoff(percentage, thresholds.gradeBMin)) return "B";
+    if (meetsCutoff(percentage, thresholds.gradeCMin)) return "C";
+    if (meetsCutoff(percentage, thresholds.gradeDMin)) return "D";
     return "F";
 }
 

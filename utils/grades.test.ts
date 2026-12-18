@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Assignment, Category } from "../types";
 import {
+    formatPercentage,
     getAssignmentPercentage,
     getLetterGrade,
+    meetsCutoff,
     summarizeCourse,
     summarizeGrades,
 } from "./grades.ts";
@@ -106,6 +108,44 @@ describe("getLetterGrade", () => {
         assert.equal(getLetterGrade(80, strict), "C");
         assert.equal(getLetterGrade(70, strict), "D");
         assert.equal(getLetterGrade(69, strict), "F");
+    });
+});
+
+describe("meetsCutoff", () => {
+    test("ignores floating-point error but not a real gap", () => {
+        assert.equal(meetsCutoff(89.99999999999999, 90), true);
+        assert.equal(meetsCutoff(89.99, 90), false);
+    });
+});
+
+describe("formatPercentage", () => {
+    test("cuts off after one decimal", () => {
+        const cases: [number, string][] = [
+            [90, "90%"],
+            [89.6, "89.6%"],
+            [89.96, "89.9%"],
+            [89.99999999999999, "90%"],
+            [110.00000000000001, "110%"],
+            [66.66666, "66.6%"],
+            [78.3, "78.3%"],
+            [0, "0%"],
+        ];
+        for (const [percentage, text] of cases) {
+            assert.equal(formatPercentage(percentage), text, `${percentage}`);
+        }
+    });
+
+    test("the shown number always gets the same letter as the real one", () => {
+        // Counts in whole hundredths so the 0.01 steps don't drift
+        for (let hundredths = 0; hundredths <= 11000; hundredths++) {
+            const real = hundredths / 100;
+            const shown = parseFloat(formatPercentage(real));
+            assert.equal(
+                getLetterGrade(shown, THRESHOLDS),
+                getLetterGrade(real, THRESHOLDS),
+                `${real} is shown as ${shown}`
+            );
+        }
     });
 });
 
