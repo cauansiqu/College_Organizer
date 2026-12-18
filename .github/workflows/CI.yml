@@ -30,6 +30,8 @@ jobs:
       - name: Type-check
         run: npx tsc --noEmit
 
+      # Same command as local. Plain `npx expo lint` skips most folders
+      # (lib, utils, storage, ...), so don't switch back to it
       - name: Lint
-        run: npx expo lint
+        run: npm run lint
 

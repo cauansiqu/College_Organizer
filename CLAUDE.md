@@ -16,8 +16,9 @@ runs on iOS, Android, and in a browser.
 - **Point out potential bugs proactively**, including in code I've already
   written — don't just answer the narrow question asked.
 - **Verify before claiming something works.** Run `npx tsc --noEmit` and
-  `npx expo lint` after changes and report the actual result. Don't say a fix
-  works without checking.
+  `npm run lint` after changes and report the actual result. Don't say a fix
+  works without checking. (`npm run lint` covers every folder; plain
+  `npx expo lint` skips most of them.)
 - **Keep dependencies minimal.** Don't add a library unless it's genuinely
   necessary and you've explained why.
 - **Prefer small, reviewable changes** over large rewrites. I want to
@@ -45,7 +46,8 @@ runs on iOS, Android, and in a browser.
 npx expo start          # start dev server
 npx expo start -c       # start with cache cleared (needed after env/config changes)
 npx tsc --noEmit        # type-check — must pass with zero errors
-npx expo lint           # lint — must pass with zero warnings
+npm run lint            # lint every folder — must pass with zero warnings
+                        # (plain `npx expo lint` skips most folders)
 npx expo export -p web  # production web build (also runs the Node pre-render step)
 ```
 

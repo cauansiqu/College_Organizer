@@ -39,6 +39,7 @@ export async function setupNotifications(): Promise<void> {
     if (Platform.OS === "android") {
         await Notifications.setNotificationChannelAsync("default", {
             name: "default",
+            // eslint-disable-next-line import/namespace -- false alarm: it exists (tsc checks it)
             importance: Notifications.AndroidImportance.DEFAULT,
         });
     }
