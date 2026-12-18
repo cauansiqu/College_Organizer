@@ -108,8 +108,9 @@ utils/plan.ts              Date and label helpers for the Plan tab
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
 lib/notifications.ts       Due-date reminder scheduling via expo-notifications
                            (mobile only — no-ops on web, see gotcha #10)
-lib/demo.ts                seedDemoData() — sample courses/assignments for
-                           "Try the demo" (see "Demo mode" below)
+lib/demo.ts                seedDemoData() — sample courses, assignments, plan
+                           tasks, shifts and planner activity for "Try the
+                           demo" (see "Demo mode" below)
 lib/showWorkShifts.ts      Per-device toggle for showing shifts on the calendar
 
 supabase/migrations/       Version-controlled schema — source of truth, see gotcha #8
@@ -259,11 +260,13 @@ added data) courses and assignments, not anyone else's.
 
 **Semester planner.** The Plan tab shows due items, plan tasks, work shifts
 and recent changes. The app only READS planner data, apart from checking off
-plan tasks (`setPlanTaskCompleted`). Nothing in this repo creates plan tasks,
-shifts, changes or sync times — they're written by a sync that runs outside
-the repo. Synced assignments (`source` other than `'manual'`, see
-`utils/sync.ts`) have their title, due date and course locked in the edit
-form. Demo accounts have no planner data, so their Plan tab is empty.
+plan tasks (`setPlanTaskCompleted`). For real accounts, nothing in this repo
+creates plan tasks, shifts, changes or sync times — they're written by a sync
+that runs outside the repo. The one exception is `lib/demo.ts`, which seeds
+sample planner data for demo accounts. Synced assignments (`source` other
+than `'manual'`, see `utils/sync.ts`) have their title, due date and course
+locked in the edit form. Demo accounts get sample planner data, so their Plan
+tab isn't empty.
 
 **Demo mode.** The login screen's "Try the demo" button calls
 `supabase.auth.signInAnonymously()` — no account or email needed. Seeding is
@@ -271,9 +274,10 @@ done in `app/_layout.tsx`, *not* the button, so the tabs never mount on an
 empty account: the layout derives `needsDemoSeed` (anonymous user without
 `user_metadata.demo_seeded`), keeps showing the loading spinner while it's
 true, and calls `seedDemoData()` (`lib/demo.ts`) once per user id. That
-clears any partial rows, bulk-inserts 4 courses + ~12 assignments with due
-dates relative to today, then sets `demo_seeded: true` via
-`supabase.auth.updateUser()` — which fires `onAuthStateChange` with the
+clears any partial rows (planner tables included), bulk-inserts 4 courses +
+~12 assignments with due dates relative to today, plus 14 plan tasks, 5 work
+shifts, 2 activity-log entries and a `planner_meta` row, then sets
+`demo_seeded: true` via `supabase.auth.updateUser()` — which fires `onAuthStateChange` with the
 updated user and clears the spinner. If seeding fails the user is notified
 and signed out. Never call Supabase inside the `onAuthStateChange` callback
 itself. Anonymous users get the `authenticated` role, so the existing RLS
@@ -381,4 +385,3 @@ policies scoping every row to `auth.uid() = user_id`.
 
 - Unit tests for the grade math in `utils/grades.ts`
 - A standalone mobile build (EAS) so the app runs without the dev server
-- Seed sample plan tasks and shifts in `lib/demo.ts`
