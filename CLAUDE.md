@@ -215,6 +215,11 @@ tags (`black-translucent` status bar, safe because headers pad by the top
 inset). It only runs in Node during `expo export`, so it must never import
 the Supabase client, the theme context, or anything touching `window`.
 
+It must also render everything from `useServerDocumentContext()`
+(`htmlAttributes`, `headNodes`, `bodyAttributes`, `bodyNodes`). Since SDK 58
+that's how Expo passes in the app's `<script>` tags and styles; without them
+the site never loads and stays stuck on the spinner.
+
 ### 12. Date picker: use `onValueChange` + `onDismiss`, never the picker's `onChange`
 In `DatePickerField.tsx`, the native picker (`@react-native-community/datetimepicker`)
 must use `onValueChange` for a picked date and `onDismiss` for cancel. The
@@ -232,6 +237,8 @@ prop — its callback to the parent form — is unrelated and fine.)
   `--force` or `--legacy-peer-deps`.
 - On Windows, delete `node_modules` with Git Bash's `rm -rf`, because
   PowerShell's `Remove-Item` can fail on long paths.
+- Run `npx expo export -p web`, then `npx expo serve`, and open the site in a
+  browser. A passing export doesn't prove the page loads (see gotcha #11).
 - Finish with `npx expo-doctor` and a test on a real phone.
 
 ---
