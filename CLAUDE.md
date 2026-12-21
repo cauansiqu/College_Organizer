@@ -60,14 +60,17 @@ npx expo export -p web  # production web build (also runs the Node pre-render st
 app/                       Every screen (Expo Router: folder names = routes)
   +html.tsx                Web-only HTML shell (viewport/safe-area meta) — gotcha #11
   _layout.tsx              Root layout — tracks the Supabase session and gates
-                           (tabs)/course vs (auth) with Stack.Protected
+                           (tabs)/course/settings vs (auth) with Stack.Protected
+  settings.tsx             Settings screen (gear in every tab's header):
+                           account/demo card, appearance, show work shifts,
+                           about links, version, sign out / leave demo
   (auth)/
     _layout.tsx            Auth group layout — header hidden
     index.tsx              Login/signup screen (toggles between the two)
   (tabs)/
-    _layout.tsx            The bottom tab bar itself
+    _layout.tsx            The bottom tab bar itself, plus the Settings gear
     index.tsx              HOME tab — dashboard: stats, overdue, due-this-week,
-                           high priority, course chips, sign out
+                           high priority, course chips
     plan.tsx               PLAN tab — 14-day agenda (today through today + 14),
                            or a week board at 900px and wider
     courses.tsx            COURSES tab — list/add/delete courses
@@ -115,7 +118,10 @@ lib/notifications.ts       Due-date reminder scheduling via expo-notifications
 lib/demo.ts                seedDemoData() — sample courses, assignments, plan
                            tasks, shifts and planner activity for "Try the
                            demo" (see "Demo mode" below)
-lib/showWorkShifts.ts      Per-device toggle for showing shifts on the calendar
+lib/showWorkShifts.tsx     Per-device "Show work shifts" context provider —
+                           changed in Settings, read by the Assignments calendar
+lib/authIntent.ts          One-shot flag so Settings' "Create an account" (demo)
+                           opens the auth screen in sign-up mode
 
 supabase/migrations/       Version-controlled schema — source of truth, see gotcha #8
 ```
@@ -255,7 +261,8 @@ priority dots, delete-from-edit-modal, clickable dashboard sections,
 independently scrollable checklist, calendar day-list and assignment-detail
 popups, dimmed completed assignments on the calendar, login/signup screens
 gating the whole app (Supabase Auth, email + password, email confirmation
-required on signup), sign out from the Home tab, a Grades tab with per-course
+required on signup), a Settings screen (gear on every tab) holding appearance,
+the work-shift toggle, about links and sign out, a Grades tab with per-course
 weighted averages/letter grades and category management, and due-date
 reminder notifications on mobile (5/3/1 days before, plus due-day morning).
 
@@ -265,7 +272,7 @@ Row Level Security policies (`auth.uid() = user_id`) enforce that scoping at
 the database level, not just in the app. AsyncStorage now only holds the
 Supabase auth session (via `lib/supabase.ts`), the theme choice
 (`context/ThemeContext.tsx`), and the "Show work shifts" toggle
-(`lib/showWorkShifts.ts`) — it no longer holds any app data. Signing in as a
+(`lib/showWorkShifts.tsx`) — it no longer holds any app data. Signing in as a
 different user now correctly shows that user's own (empty, unless they've
 added data) courses and assignments, not anyone else's.
 

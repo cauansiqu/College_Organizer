@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '../../lib/supabase';
+import { consumeSignupRequest } from '../../lib/authIntent';
 import { notify } from '../../utils/alerts';
 import { fonts, type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
@@ -13,7 +14,10 @@ export default function AuthScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  // Starts on sign-up when a demo visitor tapped "Create an account" in Settings
+  const [mode, setMode] = useState<'login' | 'signup'>(() =>
+    consumeSignupRequest() ? 'signup' : 'login',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);

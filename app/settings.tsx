@@ -1,0 +1,319 @@
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { View, Text, Pressable, ScrollView, Switch, StyleSheet, Linking, Platform } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import Constants from 'expo-constants';
+import type { Session } from '@supabase/supabase-js';
+import { fonts, type ThemeColors } from '../constants/theme';
+import { useTheme, type ThemeMode } from '../context/ThemeContext';
+import { supabase } from '../lib/supabase';
+import { useShowWorkShifts } from '../lib/showWorkShifts';
+import { consumeSignupRequest, requestSignup } from '../lib/authIntent';
+import { notify } from '../utils/alerts';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
+
+// TODO: replace with the real feedback address before shipping
+const FEEDBACK_EMAIL = 'you@example.com';
+const FEEDBACK_SUBJECT = 'College Organizer feedback';
+const SOURCE_URL = 'https://github.com/cauansiqu/College_Organizer';
+
+const THEME_OPTIONS: { mode: ThemeMode; label: string }[] = [
+  { mode: 'system', label: 'System' },
+  { mode: 'light', label: 'Light' },
+  { mode: 'dark', label: 'Dark' },
+];
+
+// app.json "version" via expo-constants; a dash if it's ever missing.
+const APP_VERSION = Constants.expoConfig?.version ?? '—';
+
+export default function SettingsScreen() {
+  const { colors, mode, setMode } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [showShifts, setShowShifts] = useShowWorkShifts();
+
+  // The root layout only renders this screen when signed in, so the stored
+  // session is already there; reading it here avoids threading it through.
+  const [session, setSession] = useState<Session | null>(null);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+  }, []);
+
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+
+  const isDemo = !!session?.user.is_anonymous;
+  const email = session?.user.email ?? '';
+  const currentThemeLabel = THEME_OPTIONS.find(o => o.mode === mode)?.label ?? 'System';
+
+  // Same sign-out Home used before. No navigation needed on success:
+  // app/_layout.tsx listens to onAuthStateChange and swaps to the login screen.
+  async function handleSignOut() {
+    const { error } = await supabase.auth.signOut();
+    if (error) notify('Sign out failed', error.message);
+  }
+
+  // Demo → sign-up: flag the auth screen to open in sign-up mode, then sign out.
+  async function handleCreateAccount() {
+    requestSignup();
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      // Clear the flag so a later normal sign-out doesn't land on sign-up
+      consumeSignupRequest();
+      notify('Sign out failed', error.message);
+    }
+  }
+
+  async function openUrl(url: string) {
+    try {
+      await Linking.openURL(url);
+    } catch {
+      notify('Could not open link', url);
+    }
+  }
+
+  // Wait for the session before choosing between the demo and account layouts,
+  // so a demo visitor never sees a flash of the signed-in version.
+  if (!session) return <View style={styles.container} />;
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {isDemo ? (
+        // --- Demo visitor card ---
+        <View style={styles.demoCard}>
+          <Text style={styles.demoTitle}>You&apos;re using the demo</Text>
+          <Text style={styles.demoText}>
+            Sample data is cleared when you leave. Create a free account to keep your own.
+          </Text>
+          <Pressable
+            onPress={handleCreateAccount}
+            style={({ pressed }) => [styles.demoBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.demoBtnText}>Create an account</Text>
+          </Pressable>
+        </View>
+      ) : (
+        // --- Account card (Profile page comes in a later step) ---
+        <View style={[styles.card, styles.accountCard]}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{email.charAt(0).toUpperCase()}</Text>
+          </View>
+          <Text style={styles.accountEmail} numberOfLines={1}>{email}</Text>
+        </View>
+      )}
+
+      {/* --- Preferences --- */}
+      <Section label="Preferences" styles={styles}>
+        <Row
+          icon="contrast"
+          iconBg={colors.primary}
+          label="Appearance"
+          styles={styles}
+          colors={colors}
+          onPress={() => setAppearanceOpen(o => !o)}
+          right={
+            <>
+              <Text style={styles.value}>{currentThemeLabel}</Text>
+              <Ionicons
+                name={appearanceOpen ? 'chevron-down' : 'chevron-forward'}
+                size={14}
+                color={colors.muted}
+              />
+            </>
+          }
+        />
+        {/* Expanded System / Light / Dark choices */}
+        {appearanceOpen &&
+          THEME_OPTIONS.map(opt => (
+            <View key={opt.mode}>
+              <Divider styles={styles} />
+              <Pressable
+                onPress={() => {
+                  setMode(opt.mode);
+                  setAppearanceOpen(false);
+                }}
+                style={({ pressed }) => [styles.row, styles.subRow, pressed && styles.pressed]}
+              >
+                <Text style={styles.label}>{opt.label}</Text>
+                {mode === opt.mode && <Ionicons name="checkmark" size={16} color={colors.slate} />}
+              </Pressable>
+            </View>
+          ))}
+        <Divider styles={styles} />
+        <Row
+          icon="briefcase"
+          iconBg={colors.amber}
+          label="Show work shifts"
+          styles={styles}
+          colors={colors}
+          right={
+            <Switch
+              value={showShifts}
+              onValueChange={setShowShifts}
+              trackColor={{
+                // Web: a lighter track under a solid thumb of the same blue
+                // ("80" = 50% alpha on the theme color). Native keeps the solid track.
+                true: Platform.OS === 'web' ? `${colors.infoText}80` : colors.infoText,
+                false: colors.border,
+              }}
+              thumbColor={colors.card}
+              {...webSwitchThumb(colors)}
+            />
+          }
+        />
+      </Section>
+
+      {/* --- About --- */}
+      <Section label="About" styles={styles}>
+        {!isDemo && (
+          <>
+            <Row
+              icon="mail"
+              iconBg={colors.muted}
+              label="Send feedback"
+              styles={styles}
+              colors={colors}
+              onPress={() =>
+                openUrl(`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(FEEDBACK_SUBJECT)}`)
+              }
+              right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+            />
+            <Divider styles={styles} />
+          </>
+        )}
+        <Row
+          icon="logo-github"
+          iconBg={colors.muted}
+          label="Source code"
+          styles={styles}
+          colors={colors}
+          onPress={() => openUrl(SOURCE_URL)}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+        <Divider styles={styles} />
+        <Row
+          icon="information-circle"
+          iconBg={colors.muted}
+          label="Version"
+          styles={styles}
+          colors={colors}
+          right={<Text style={styles.value}>{APP_VERSION}</Text>}
+        />
+      </Section>
+
+      {/* --- Sign out / Leave demo --- */}
+      <Pressable
+        onPress={handleSignOut}
+        style={({ pressed }) => [styles.card, styles.row, styles.signOutRow, pressed && styles.pressed]}
+      >
+        <Text style={styles.signOutText}>{isDemo ? 'Leave demo' : 'Sign out'}</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+// react-native-web ignores thumbColor while the switch is on and paints its
+// own teal default (#009688) unless given `activeThumbColor`, a web-only prop
+// missing from React Native's types, hence the untyped spread object.
+function webSwitchThumb(colors: ThemeColors): object {
+  return Platform.OS === 'web' ? { activeThumbColor: colors.infoText } : {};
+}
+
+type Styles = ReturnType<typeof makeStyles>;
+
+// A muted label with a rounded card of rows under it.
+function Section({ label, styles, children }: { label: string; styles: Styles; children: ReactNode }) {
+  return (
+    <View>
+      <Text style={styles.sectionLabel}>{label}</Text>
+      <View style={styles.card}>{children}</View>
+    </View>
+  );
+}
+
+// One settings row: colored icon square, label, and a right-side value/control.
+// Pressable only when onPress is given.
+function Row({
+  icon, iconBg, label, right, onPress, styles, colors,
+}: {
+  icon: IconName;
+  iconBg: string;
+  label: string;
+  right?: ReactNode;
+  onPress?: () => void;
+  styles: Styles;
+  colors: ThemeColors;
+}) {
+  const content = (
+    <>
+      <View style={[styles.iconSquare, { backgroundColor: iconBg }]}>
+        <Ionicons name={icon} size={13} color={colors.headerText} />
+      </View>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.right}>{right}</View>
+    </>
+  );
+  if (!onPress) return <View style={styles.row}>{content}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+function Divider({ styles }: { styles: Styles }) {
+  return <View style={styles.divider} />;
+}
+
+const makeStyles = (colors: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.paper },
+  // Capped width so rows don't stretch across a wide desktop window
+  content: {
+    paddingHorizontal: 10, paddingVertical: 16, gap: 18,
+    width: '100%', maxWidth: 640, alignSelf: 'center',
+  },
+  card: {
+    backgroundColor: colors.card, borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  sectionLabel: { fontSize: 12, color: colors.muted, marginBottom: 6, marginLeft: 4 },
+  row: {
+    minHeight: 36, flexDirection: 'row', alignItems: 'center',
+    gap: 10, paddingHorizontal: 12, paddingVertical: 6,
+  },
+  // Appearance choices sit indented under their parent row
+  subRow: { paddingLeft: 42, justifyContent: 'space-between' },
+  iconSquare: {
+    width: 20, height: 20, borderRadius: 5,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  label: { flex: 1, fontSize: 14, color: colors.slate },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  value: { fontSize: 14, color: colors.muted },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 42 },
+  pressed: { opacity: 0.7 },
+
+  accountCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  avatar: {
+    width: 32, height: 32, borderRadius: 16, backgroundColor: colors.amber,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  avatarText: { fontSize: 15, fontWeight: '700', color: colors.onAccent },
+  accountEmail: { flex: 1, fontSize: 14, color: colors.slate },
+
+  demoCard: { backgroundColor: colors.primary, borderRadius: 10, padding: 16, gap: 8 },
+  demoTitle: { fontSize: 18, fontFamily: fonts.display, color: colors.headerText },
+  // Same translucent paper tone the auth screen uses for text on navy
+  demoText: { fontSize: 13, lineHeight: 19, color: 'rgba(247,244,236,0.65)' },
+  demoBtn: {
+    marginTop: 6, backgroundColor: colors.amber, borderRadius: 8,
+    paddingVertical: 10, alignItems: 'center',
+  },
+  demoBtnText: { fontSize: 14, fontWeight: '600', color: colors.onAccent },
+
+  signOutRow: { justifyContent: 'center' },
+  signOutText: { fontSize: 14, fontWeight: '500', color: colors.danger },
+});
