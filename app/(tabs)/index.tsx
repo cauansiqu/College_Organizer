@@ -6,21 +6,12 @@ import { getAssignments, getCourses } from '../../storage/storage';
 import { parseLocalDate, daysUntil } from '@/utils/dates';
 import { Assignment, Course } from '../../types';
 import { fonts, priorityColors, tintColor, type ThemeColors } from '../../constants/theme';
-import { useTheme, type ThemeMode } from '../../context/ThemeContext';
-import { supabase } from '../../lib/supabase';
-import { notify } from '../../utils/alerts';
+import { useTheme } from '../../context/ThemeContext';
 
 const PRIORITY_COLORS = priorityColors;
 
-// Options for the Appearance picker at the bottom of the screen.
-const THEME_OPTIONS: { mode: ThemeMode; label: string }[] = [
-  { mode: 'system', label: 'System' },
-  { mode: 'light', label: 'Light' },
-  { mode: 'dark', label: 'Dark' },
-];
-
 export default function HomeScreen() {
-  const { colors, scheme, mode, setMode } = useTheme();
+  const { colors, scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -82,26 +73,12 @@ export default function HomeScreen() {
     return `${days}d overdue`;
   }
 
-  async function handleSignOut() {
-    const { error } = await supabase.auth.signOut();
-    // No further action needed on success — app/_layout.tsx is subscribed
-    // to onAuthStateChange and will swap to the login screen itself.
-    if (error) notify('Sign out failed', error.message);
-  }
-
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, gap: 20 }}>
 
       {/* --- Header --- */}
       <View style={styles.headerRow}>
         <Text style={styles.headerTitle}>College Organizer</Text>
-        <Pressable
-          onPress={handleSignOut}
-          style={({ pressed }) => [styles.signOutBtn, pressed && styles.pressedCard]}
-        >
-          <Ionicons name="log-out-outline" size={16} color={colors.muted} />
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </Pressable>
       </View>
 
       {/* --- Summary Stats Row --- */}
@@ -288,30 +265,6 @@ export default function HomeScreen() {
         )}
       </View>
 
-      {/* --- Appearance (System / Light / Dark) --- */}
-      <View>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="contrast-outline" size={16} color={colors.slate} />
-          <Text style={styles.sectionTitle}>Appearance</Text>
-        </View>
-        <View style={styles.themeRow}>
-          {THEME_OPTIONS.map(opt => {
-            const selected = mode === opt.mode;
-            return (
-              <Pressable
-                key={opt.mode}
-                onPress={() => setMode(opt.mode)}
-                style={[styles.themePill, selected && styles.themePillActive]}
-              >
-                <Text style={[styles.themePillText, selected && styles.themePillTextActive]}>
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
     </ScrollView>
   );
 }
@@ -322,11 +275,6 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
   },
   headerTitle: { fontSize: 18, fontFamily: fonts.display, color: colors.slate },
-  signOutBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingVertical: 4, paddingHorizontal: 6,
-  },
-  signOutText: { fontSize: 13, color: colors.muted },
   statsRow: { flexDirection: 'row', gap: 10 },
   statCard: {
     flex: 1, borderRadius: 12, padding: 12, alignItems: 'center',
@@ -382,13 +330,4 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   courseChip: { borderRadius: 10, padding: 14, minWidth: 140 },
   courseChipName: { color: '#fff', fontFamily: fonts.display, fontSize: 14 },
   courseChipCount: { color: 'rgba(255,255,255,0.85)', fontSize: 12, marginTop: 4, fontFamily: fonts.mono },
-  // Appearance picker — same pill look as the Assignments sort toggle
-  themeRow: { flexDirection: 'row', gap: 8 },
-  themePill: {
-    paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14,
-    borderWidth: 1, borderColor: colors.muted,
-  },
-  themePillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  themePillText: { fontSize: 13, color: colors.muted },
-  themePillTextActive: { color: colors.onPrimary },
 });

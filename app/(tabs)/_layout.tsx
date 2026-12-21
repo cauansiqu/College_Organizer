@@ -1,4 +1,5 @@
-import { Tabs } from 'expo-router';
+import { Tabs, router } from 'expo-router';
+import { Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -17,6 +18,18 @@ export default function Layout() {
         headerStyle: { backgroundColor: colors.headerBg },
         headerTintColor: colors.headerText,
         headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+        // Settings gear on every tab's header
+        headerRight: () => (
+          <Pressable
+            onPress={() => router.push('/settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            hitSlop={10}
+            style={{ marginRight: 16 }}
+          >
+            <Ionicons name="settings-outline" size={22} color={colors.headerText} />
+          </Pressable>
+        ),
       }}
     >
       <Tabs.Screen

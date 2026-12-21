@@ -1,11 +1,9 @@
 import { confirmDestructive, notify } from "@/utils/alerts";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
   FlatList,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   useWindowDimensions,
@@ -66,7 +64,8 @@ export default function AssignmentsScreen() {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [shifts, setShifts] = useState<WorkShift[]>([]);
-  const [showShifts, setShowShifts] = useShowWorkShifts();
+  // Changed on the Settings screen; this screen only reads it
+  const [showShifts] = useShowWorkShifts();
 
   async function loadData() {
     const [a, c, cat] = await Promise.all([getAssignments(), getCourses(), getCategories()]);
@@ -308,17 +307,6 @@ export default function AssignmentsScreen() {
 
   const calendar = (
     <View style={isWide ? styles.calendarPaneWide : undefined}>
-      {/* Per-device "Show work shifts" toggle (saved in AsyncStorage) */}
-      <View style={styles.shiftToggleRow}>
-        <Ionicons name="briefcase" size={14} color={colors.infoText} />
-        <Text style={styles.shiftToggleLabel}>Show work shifts</Text>
-        <Switch
-          value={showShifts}
-          onValueChange={setShowShifts}
-          trackColor={{ true: colors.infoText, false: colors.border }}
-          thumbColor={colors.card}
-        />
-      </View>
       <CalendarMonth
         assignments={assignments}
         courses={courses}
@@ -395,8 +383,6 @@ export default function AssignmentsScreen() {
 
 const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.paper },
-  shiftToggleRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
-  shiftToggleLabel: { flex: 1, fontSize: 13, color: colors.slate },
   splitRow: { flex: 1, flexDirection: "row", gap: 16, padding: 16 },
   stackedContainer: { flex: 1, padding: 16 },
   calendarPaneWide: { flex: 1.3 },

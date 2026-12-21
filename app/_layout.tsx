@@ -13,6 +13,7 @@ import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { supabase } from '../lib/supabase';
 import { setupNotifications, scheduleAssignmentReminders } from '../lib/notifications';
 import { seedDemoData } from '../lib/demo';
+import { ShowWorkShiftsProvider } from '../lib/showWorkShifts';
 import { getAssignments, getCourses } from '../storage/storage';
 import { notify } from '../utils/alerts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +26,10 @@ import { SpeedInsights } from '@vercel/speed-insights/react';
 export default function RootLayout() {
   return (
     <ThemeProvider>
-      <RootNavigator />
+      {/* Shared so Settings' toggle reaches the Assignments calendar live */}
+      <ShowWorkShiftsProvider>
+        <RootNavigator />
+      </ShowWorkShiftsProvider>
     </ThemeProvider>
   );
 }
@@ -176,6 +180,16 @@ function RootNavigator() {
             name="course/[id]"
             options={{
               title: 'Course Detail',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
+          {/* Opened from the gear in every tab's header */}
+          <Stack.Screen
+            name="settings"
+            options={{
+              title: 'Settings',
               headerStyle: { backgroundColor: colors.headerBg },
               headerTintColor: colors.headerText,
               headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
