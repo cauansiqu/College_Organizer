@@ -29,19 +29,28 @@ your own private copy of the sample data.
 - **Calendar** (month grid on wide screens, week strip on phones) with
   tap-to-preview days and assignments
 - **Checklist** sortable by due date or priority
+- **Plan tab**: a 14-day agenda on phones and a week board on wide screens,
+  with daily study tasks you can check off, work shifts, and recent changes
+- **Synced assignments** imported from my school's course sites show where
+  they came from, and their title, due date, and course are locked in the
+  edit form
+- **Work shifts on the calendar**, with a per-device toggle to hide them
 - **Grades** per course: points earned over points possible, optional
-  weighted categories, and letter-grade cutoffs you can set per course
+  weighted categories, and letter-grade cutoffs you can set per course.
+  Percentages show one decimal, cut off instead of rounded, so the number
+  always agrees with the letter
 - **Due-date reminders** in the native iOS and Android build (5, 3, and 1
   days before, plus the morning it's due)
 - **Accounts** with email and password, email confirmation, and light and
   dark themes
-- **Demo mode** using anonymous sign-in and seeded sample data
+- **Demo mode** using anonymous sign-in and seeded sample data, including
+  plan tasks and work shifts
 
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
-| App | Expo (React Native) + Expo Router, TypeScript in strict mode |
+| App | Expo SDK 58 (React Native) + Expo Router, TypeScript in strict mode |
 | Backend | Supabase: Postgres, Auth, Row Level Security |
 | Notifications | `expo-notifications`, scheduled on the device |
 | Web hosting | Vercel |
@@ -54,7 +63,7 @@ app/            Screens (Expo Router: folder names become routes)
 components/     Shared UI: assignment form, calendar, date picker, modals
 storage/        storage.ts, the one file every screen goes through for data
 lib/            Supabase client, reminder scheduling, demo seeding
-utils/          Date parsing, grade math, cross-platform alerts
+utils/          Date parsing, grade math, plan helpers, cross-platform alerts
 supabase/       Version-controlled SQL migrations
 ```
 
@@ -72,11 +81,15 @@ one user's data from another, not the app code.
 dashboard, and the documented schema drifted from the real one. Schema
 changes now go through SQL files in `supabase/migrations/`.
 
+**Planner data from outside the app.** The app only reads the planner tables,
+apart from checking off tasks. A separate sync job that I run outside this
+repo writes them, under the same RLS policies.
+
 **Demo mode.** "Try the demo" signs the visitor in as an anonymous Supabase
-user. The root layout holds a loading state while it seeds sample courses and
-assignments, with due dates relative to today, so the app never opens empty.
-Anonymous users get their own `user_id`, so the same RLS policies isolate
-each visitor's copy.
+user. The root layout holds a loading state while it seeds sample courses,
+assignments, plan tasks and shifts, with dates relative to today, so the app
+never opens empty. Anonymous users get their own `user_id`, so the same RLS
+policies isolate each visitor's copy.
 
 ## Problems I ran into
 
@@ -92,6 +105,14 @@ each visitor's copy.
 - **Web differences in React Native.** `Alert.alert()` does nothing on web,
   and the auth storage library crashed during the server pre-render step.
   Both are wrapped in small cross-platform helpers.
+- **An exact 90% showing a B.** A weighted average of exactly 90% came out
+  as 89.99999999999999. Cutoffs now compare a rounded value, and tests
+  cover it.
+- **Live site stuck on the spinner.** After the Expo SDK 58 upgrade, a custom
+  `+html.tsx` must render Expo's script and style tags. The build passed, so
+  I now open the built site in a browser after every upgrade.
+- **Date picker saving the wrong day.** It turned dates into text in UTC, so
+  in the evening it saved tomorrow's date, and cancelling it set today's date.
 
 [`CLAUDE.md`](./CLAUDE.md) has the full list with details.
 
@@ -129,12 +150,13 @@ npm test
 
 ## Limitations and what's next
 
-- Automated tests cover the grade math only. Everything else rests on the
-  type-checker, lint, and manual testing.
+- Automated tests cover the grade math and percentage display. Everything
+  else rests on the type-checker, lint, and manual testing.
 - The native app isn't published to the app stores, so on a phone the live
   version is the website.
 - Reminders are local to the device and don't run on web.
-- Next: a visual redesign pass across all screens.
+- Next: a standalone mobile build, and making native reminders stay in sync
+  when assignments change on the web.
 
 ## About
 
