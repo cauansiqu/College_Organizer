@@ -21,6 +21,7 @@ import {
   getAssignmentPercentage,
   getLetterGrade,
   meetsCutoff,
+  parseScore,
   summarizeCourse,
   summarizeGrades,
   thresholdsFromCourse,
@@ -109,10 +110,9 @@ export default function GradesScreen() {
   // error on the row instead of silently discarding what was typed.
   async function commitDraft(assignment: Assignment) {
     const draft = draftFor(assignment);
-    const earnedText = draft.earned.trim();
-    const possibleText = draft.possible.trim();
+    const score = parseScore(draft.earned, draft.possible);
 
-    if (!earnedText && !possibleText) {
+    if (score.kind === 'blank') {
       clearRowError(assignment.id);
       if (assignment.pointsEarned != null || assignment.pointsPossible != null) {
         await saveGrade(assignment, null, null);
@@ -120,25 +120,18 @@ export default function GradesScreen() {
       return;
     }
 
-    if (!earnedText || !possibleText) {
+    if (score.kind === 'incomplete') {
       // Incomplete pair — leave it alone, not an error yet.
       clearRowError(assignment.id);
       return;
     }
 
-    const earned = parseFloat(earnedText);
-    const possible = parseFloat(possibleText);
-
-    if (!Number.isFinite(earned) || earned < 0) {
-      setRowError(assignment.id, 'Points earned must be a number of 0 or more.');
-      return;
-    }
-    if (!Number.isFinite(possible) || possible <= 0) {
-      setRowError(assignment.id, 'Points possible must be greater than 0.');
+    if (score.kind === 'error') {
+      setRowError(assignment.id, score.message);
       return;
     }
 
-    await saveGrade(assignment, earned, possible);
+    await saveGrade(assignment, score.earned, score.possible);
   }
 
   async function saveGrade(assignment: Assignment, earned: number | null, possible: number | null) {

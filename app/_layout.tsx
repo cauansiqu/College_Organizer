@@ -11,7 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { fonts, type ThemeColors } from '../constants/theme';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { supabase } from '../lib/supabase';
-import { setupNotifications, scheduleAssignmentReminders } from '../lib/notifications';
+import { cancelAllReminders, setupNotifications, scheduleAssignmentReminders } from '../lib/notifications';
 import { seedDemoData } from '../lib/demo';
 import { ShowWorkShiftsProvider } from '../lib/showWorkShifts';
 import { getAssignments, getCourses } from '../storage/storage';
@@ -138,6 +138,11 @@ function RootNavigator() {
           .filter(a => !a.completed)
           .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
+        // Start clean: getAssignments() only covers the current semester, so
+        // reminders left from an older one would never be cancelled below.
+        // After the fetch, so being offline can't wipe reminders.
+        await cancelAllReminders();
+
         for (const a of incomplete) {
           // Per-assignment try/catch so one failure doesn't stop the rest
           // (same guarantee Promise.allSettled would give).
@@ -200,6 +205,34 @@ function RootNavigator() {
             name="profile"
             options={{
               title: 'Profile',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
+          {/* Opened from the Semester section in Settings */}
+          <Stack.Screen
+            name="semester/new"
+            options={{
+              title: 'Start New Semester',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
+          <Stack.Screen
+            name="semester/past"
+            options={{
+              title: 'Past Semesters',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
+          <Stack.Screen
+            name="semester/[id]"
+            options={{
+              title: 'Past Semester',
               headerStyle: { backgroundColor: colors.headerBg },
               headerTintColor: colors.headerText,
               headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },

@@ -1,3 +1,17 @@
+// A "Semester" groups courses. Each user has at most one current semester,
+// and that's the one every tab shows.
+export type Semester = {
+    id: string;
+    name: string;               // e.g. "Fall 2026"
+    startDate: string | null;   // Date-only string, "YYYY-MM-DD"; null until set
+    endDate: string | null;
+    isCurrent: boolean;
+    createdAt: string;          // ISO timestamp
+}
+
+// The fields the user can edit
+export type SemesterFields = Pick<Semester, "name" | "startDate" | "endDate">;
+
 // A "Course" represents one of the college classes
 export type Course = {
     id: string;     // Unique identifier
@@ -9,6 +23,9 @@ export type Course = {
     gradeCMin: number;  // Minimum percentage for a C
     gradeDMin: number;  // Minimum percentage for a D (below this is an F)
     code?: string | null;   // Short course code (e.g. "CS 330"); syncs match feed items by it
+    semesterId?: string | null;     // Set by storage on save; optional so forms don't need it
+    credits: number;                // Credit hours, for GPA
+    officialGrade: "A" | "B" | "C" | "D" | "F" | null;  // From the transcript; overrides the calculated letter
 }
 
 // Where an assignment came from. Anything other than 'manual' is owned by a

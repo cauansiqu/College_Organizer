@@ -29,6 +29,17 @@ export function formatDisplayDate(dateStr: string): string {
   });
 }
 
+// A semester's dates, e.g. "Aug 24, 2026 – Dec 18, 2026". Either end can be missing.
+export function formatDateRange(start: string | null, end: string | null): string {
+  const day = (iso: string) => parseLocalDate(iso).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  });
+  if (start && end) return `${day(start)} – ${day(end)}`;
+  if (start) return `Starts ${day(start)}`;
+  if (end) return `Ends ${day(end)}`;
+  return 'No dates yet';
+}
+
 // Whole calendar days between today and a stored "YYYY-MM-DD" due date.
 // Negative means overdue.
 export function daysUntil(dueDate: string): number {

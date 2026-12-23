@@ -9,6 +9,9 @@ type Props = {
   value: string;           // ISO date string e.g. "2025-12-01"
   onChange: (date: string) => void;
   label?: string;
+  // Lets the date be emptied again (onChange gets ''). Off by default because
+  // assignments always need a due date.
+  clearable?: boolean;
 };
 
 // Converts "YYYY-MM-DD" → a readable label e.g. "Dec 1, 2025"
@@ -36,7 +39,7 @@ function fromMDY(mdyStr: string): string | null {
   return `${year}-${month}-${day}`;
 }
 
-export default function DatePickerField({ value, onChange, label }: Props) {
+export default function DatePickerField({ value, onChange, label, clearable = false }: Props) {
   const { colors, scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [show, setShow] = useState(false);
@@ -72,6 +75,7 @@ export default function DatePickerField({ value, onChange, label }: Props) {
             setWebText(text);           // always show exactly what they typed
             const iso = fromMDY(text);  // try to convert it
             if (iso) onChange(iso);     // only save upward once it's a full valid date
+            else if (clearable && !text.trim()) onChange('');
           }}
         />
       </View>
@@ -87,6 +91,12 @@ export default function DatePickerField({ value, onChange, label }: Props) {
       <TouchableOpacity style={styles.button} onPress={() => setShow(true)}>
         <Text style={styles.buttonText}>📅 {toDisplayLabel(value)}</Text>
       </TouchableOpacity>
+
+      {clearable && !!value && (
+        <TouchableOpacity onPress={() => onChange('')} hitSlop={6} style={styles.clear}>
+          <Text style={styles.clearText}>Clear date</Text>
+        </TouchableOpacity>
+      )}
 
       {/* The actual date picker — only rendered when open */}
       {show && (
@@ -122,6 +132,8 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: 12, backgroundColor: colors.fieldBg,
   },
   buttonText: { fontSize: 15, color: colors.fieldText },
+  clear: { alignSelf: 'flex-start', marginTop: 6 },
+  clearText: { fontSize: 13, color: colors.infoText },
   input: {
     borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: 10,
     padding: 12, fontSize: 15, backgroundColor: colors.fieldBg,
