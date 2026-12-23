@@ -12,9 +12,13 @@ import { supabase } from '../lib/supabase';
 import { useShowWorkShifts } from '../lib/showWorkShifts';
 import { consumeSignupRequest, requestSignup } from '../lib/authIntent';
 import { notify } from '../utils/alerts';
-import { getAvatarUrl, getProfile } from '../storage/storage';
+import {
+  ensureCurrentSemester, getAvatarUrl, getCourses, getProfile, updateSemester,
+} from '../storage/storage';
 import { initials, profileSummary } from '../utils/profile';
-import type { Profile } from '../types';
+import { formatDateRange } from '../utils/dates';
+import SemesterEditSheet from '../components/SemesterEditSheet';
+import type { Profile, Semester, SemesterFields } from '../types';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -74,6 +78,37 @@ export default function SettingsScreen() {
       return () => { active = false; };
     }, [session]),
   );
+
+  // Current semester row. Separate from the profile load because demo
+  // visitors have semesters too.
+  const [semester, setSemester] = useState<Semester | null>(null);
+  const [courseCount, setCourseCount] = useState(0);
+  const [semesterSheetOpen, setSemesterSheetOpen] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        try {
+          const [current, courses] = await Promise.all([ensureCurrentSemester(), getCourses()]);
+          if (!active) return;
+          setSemester(current);
+          setCourseCount(courses.length);
+        } catch (e) {
+          console.warn('Could not load semester:', e);
+        }
+      })();
+      return () => { active = false; };
+    }, []),
+  );
+
+  async function handleSaveSemester(fields: SemesterFields) {
+    if (!semester) return;
+    await updateSemester(semester.id, fields);
+    setSemester({ ...semester, ...fields });
+    setSemesterSheetOpen(false);
+  }
+
   const currentThemeLabel = THEME_OPTIONS.find(o => o.mode === mode)?.label ?? 'System';
 
   // Same sign-out Home used before. No navigation needed on success:
@@ -146,6 +181,48 @@ export default function SettingsScreen() {
           <Ionicons name="chevron-forward" size={14} color={colors.muted} />
         </Pressable>
       )}
+
+      {/* --- Semester --- */}
+      <Section label="Semester" styles={styles}>
+        <Row
+          icon="school"
+          iconBg={colors.primary}
+          label={semester?.name ?? 'Current semester'}
+          sublabel={semester
+            ? `${formatDateRange(semester.startDate, semester.endDate)} · ${courseCount} course${courseCount === 1 ? '' : 's'}`
+            : undefined}
+          styles={styles}
+          colors={colors}
+          onPress={() => { if (semester) setSemesterSheetOpen(true); }}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+        <Divider styles={styles} />
+        <Row
+          icon="add"
+          iconBg={colors.amber}
+          label="Start new semester"
+          styles={styles}
+          colors={colors}
+          onPress={() => router.push('/semester/new')}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+        <Divider styles={styles} />
+        <Row
+          icon="time"
+          iconBg={colors.muted}
+          label="Past semesters"
+          styles={styles}
+          colors={colors}
+          onPress={() => router.push('/semester/past')}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+      </Section>
+      <SemesterEditSheet
+        visible={semesterSheetOpen}
+        semester={semester}
+        onCancel={() => setSemesterSheetOpen(false)}
+        onSave={handleSaveSemester}
+      />
 
       {/* --- Preferences --- */}
       <Section label="Preferences" styles={styles}>
@@ -279,11 +356,12 @@ function Section({ label, styles, children }: { label: string; styles: Styles; c
 // One settings row: colored icon square, label, and a right-side value/control.
 // Pressable only when onPress is given.
 function Row({
-  icon, iconBg, label, right, onPress, styles, colors,
+  icon, iconBg, label, sublabel, right, onPress, styles, colors,
 }: {
   icon: IconName;
   iconBg: string;
   label: string;
+  sublabel?: string; // small muted line under the label
   right?: ReactNode;
   onPress?: () => void;
   styles: Styles;
@@ -294,7 +372,14 @@ function Row({
       <View style={[styles.iconSquare, { backgroundColor: iconBg }]}>
         <Ionicons name={icon} size={13} color={colors.headerText} />
       </View>
-      <Text style={styles.label}>{label}</Text>
+      {sublabel ? (
+        <View style={styles.labelBlock}>
+          <Text style={styles.accountName} numberOfLines={1}>{label}</Text>
+          <Text style={styles.accountSummary}>{sublabel}</Text>
+        </View>
+      ) : (
+        <Text style={styles.label}>{label}</Text>
+      )}
       <View style={styles.right}>{right}</View>
     </>
   );
@@ -338,6 +423,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   label: { flex: 1, fontSize: 14, color: colors.slate },
+  labelBlock: { flex: 1, gap: 2 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   value: { fontSize: 14, color: colors.muted },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 42 },

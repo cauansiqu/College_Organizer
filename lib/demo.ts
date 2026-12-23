@@ -1,7 +1,8 @@
 import { supabase } from './supabase';
 import { courseColors } from '../constants/theme';
+import { ensureCurrentSemester } from '../storage/storage';
 import { toLocalISODate } from '../utils/dates';
-import type { Assignment, PlannerChange } from '../types';
+import type { Assignment, Course, PlannerChange } from '../types';
 
 // Sample data for "Try the demo" (anonymous sign-in). Called from
 // app/_layout.tsx before the tabs mount, so a demo visitor never sees an
@@ -36,10 +37,10 @@ function hoursAgo(n: number): string {
 }
 
 const DEMO_COURSES = [
-  { name: 'Data Structures', code: 'CS 240', professor: 'Dr. Patel', color: courseColors[0] },
-  { name: 'Calculus II', code: 'MATH 152', professor: 'Dr. Nguyen', color: courseColors[1] },
-  { name: 'Intro to Psychology', code: 'PSYC 101', professor: 'Prof. Alvarez', color: courseColors[4] },
-  { name: 'Technical Writing', code: 'ENGL 290', professor: 'Prof. Kim', color: courseColors[5] },
+  { name: 'Data Structures', code: 'CS 240', professor: 'Dr. Patel', color: courseColors[0], credits: 4 },
+  { name: 'Calculus II', code: 'MATH 152', professor: 'Dr. Nguyen', color: courseColors[1], credits: 5 },
+  { name: 'Intro to Psychology', code: 'PSYC 101', professor: 'Prof. Alvarez', color: courseColors[4], credits: 3 },
+  { name: 'Technical Writing', code: 'ENGL 290', professor: 'Prof. Kim', color: courseColors[5], credits: 3 },
 ];
 
 type DemoAssignment = {
@@ -68,6 +69,35 @@ const DEMO_ASSIGNMENTS: DemoAssignment[] = [
   { course: 'Calculus II', title: 'Problem Set 5', due: -9, priority: 'Medium', grade: { earned: 41, possible: 50 } },
   { course: 'Intro to Psychology', title: 'Chapter 2 Quiz', due: -6, priority: 'Low', grade: { earned: 9, possible: 10 } },
   { course: 'Technical Writing', title: 'Resume Revision', due: -4, priority: 'Medium', grade: { earned: 88, possible: 100 } },
+];
+
+// One finished semester, so Past semesters has something to show. Its dates
+// are fixed (not relative to today) because they have to match its name.
+const DEMO_PAST_SEMESTER = { name: 'Fall 2026', start_date: '2026-08-24', end_date: '2026-12-18' };
+
+type DemoPastCourse = Pick<Course, 'name' | 'professor' | 'color' | 'credits' | 'officialGrade'> & {
+  code: string;
+  work: { title: string; due: string; earned: number; possible: number }[];
+};
+
+const DEMO_PAST_COURSES: DemoPastCourse[] = [
+  {
+    name: 'Intro to Programming', code: 'CS 140', professor: 'Dr. Rivera', color: courseColors[2], credits: 4,
+    officialGrade: null, // 93%: letter comes from the scores
+    work: [
+      { title: 'Loops Lab', due: '2026-09-18', earned: 19, possible: 20 },
+      { title: 'Midterm Exam', due: '2026-10-15', earned: 90, possible: 100 },
+      { title: 'Final Project', due: '2026-12-10', earned: 96, possible: 100 },
+    ],
+  },
+  {
+    name: 'Calculus I', code: 'MATH 150', professor: 'Dr. Nguyen', color: courseColors[3], credits: 5,
+    officialGrade: 'B', // scores give 78% (a C): shows the official grade winning
+    work: [
+      { title: 'Problem Set 3', due: '2026-09-25', earned: 40, possible: 50 },
+      { title: 'Final Exam', due: '2026-12-15', earned: 77, possible: 100 },
+    ],
+  },
 ];
 
 type DemoPlanTask = {
@@ -114,6 +144,45 @@ const DEMO_CHANGES: { kind: PlannerChange['kind']; message: string; hoursAgo: nu
   { kind: 'moved', message: 'Binary Tree Project moved back 2 days', hoursAgo: 3 },
 ];
 
+async function seedPastSemester(userId: string): Promise<void> {
+  const { data: semester, error: semesterError } = await supabase
+    .from('semesters')
+    .insert({ ...DEMO_PAST_SEMESTER, user_id: userId, is_current: false })
+    .select('id')
+    .single();
+  if (semesterError) throw semesterError;
+
+  const { data: courses, error: coursesError } = await supabase
+    .from('courses')
+    .insert(DEMO_PAST_COURSES.map(c => ({
+      name: c.name,
+      code: c.code,
+      professor: c.professor,
+      color: c.color,
+      credits: c.credits,
+      official_grade: c.officialGrade,
+      semester_id: semester.id,
+      user_id: userId,
+    })))
+    .select('id, name');
+  if (coursesError) throw coursesError;
+
+  // Match by name rather than trusting the returned row order
+  const courseIdByName = new Map((courses ?? []).map(c => [c.name as string, c.id as string]));
+  const { error: workError } = await supabase.from('assignments').insert(
+    DEMO_PAST_COURSES.flatMap(c => c.work.map(w => ({
+      course_id: courseIdByName.get(c.name),
+      title: w.title,
+      due_date: w.due,
+      completed: true,
+      points_earned: w.earned,
+      points_possible: w.possible,
+      user_id: userId,
+    }))),
+  );
+  if (workError) throw workError;
+}
+
 export async function seedDemoData(userId: string): Promise<void> {
   // Clear anything left from an earlier, interrupted seed (e.g. the page was
   // reloaded mid-seed, before demo_seeded got set), so a retry can't
@@ -137,10 +206,17 @@ export async function seedDemoData(userId: string): Promise<void> {
   const { error: clearCoursesError } = await supabase
     .from('courses').delete().eq('user_id', userId);
   if (clearCoursesError) throw clearCoursesError;
+  // After courses: a semester that still has courses can't be deleted
+  const { error: clearSemestersError } = await supabase
+    .from('semesters').delete().eq('user_id', userId);
+  if (clearSemestersError) throw clearSemestersError;
+
+  await seedPastSemester(userId);
+  const semester = await ensureCurrentSemester();
 
   const { data: courses, error: coursesError } = await supabase
     .from('courses')
-    .insert(DEMO_COURSES.map(c => ({ ...c, user_id: userId })))
+    .insert(DEMO_COURSES.map(c => ({ ...c, user_id: userId, semester_id: semester.id })))
     .select('id, name');
   if (coursesError) throw coursesError;
 

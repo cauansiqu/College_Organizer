@@ -7,6 +7,7 @@ import { getCourses, getAssignments, getCategories, saveAssignment,
 import { Course, Assignment, Category } from '../../types';
 import AssignmentFormModal, { AssignmentFormValues } from '../../components/AssignmentFormModal';
 import { notify, confirmDestructive } from '../../utils/alerts';
+import { MAX_CREDITS, MIN_CREDITS, parseCredits } from '../../utils/semesters';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { fonts, priorityColors, courseColors, type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
@@ -33,6 +34,7 @@ export default function CourseDetailScreen() {
   const [courseName, setCourseName] = useState('');
   const [courseProfessor, setCourseProfessor] = useState('');
   const [courseColor, setCourseColor] = useState(COLORS[0]);
+  const [courseCredits, setCourseCredits] = useState('3'); // text while typing; parsed on save
 
   useFocusEffect(
   useCallback(() => {
@@ -99,12 +101,18 @@ export default function CourseDetailScreen() {
     setCourseName(course.name);
     setCourseProfessor(course.professor);
     setCourseColor(course.color);
+    setCourseCredits(String(course.credits));
     setCourseModalVisible(true);
   }
 
   async function handleSaveCourse() {
     if (!courseName.trim()) { notify('Missing info', 'Please enter a course name.'); return; }
-    const updated: Course = { ...course!, name: courseName.trim(), professor: courseProfessor.trim(), color: courseColor };
+    const credits = parseCredits(courseCredits);
+    if (credits == null) {
+      notify('Invalid credits', `Credits must be a number from ${MIN_CREDITS} to ${MAX_CREDITS}.`);
+      return;
+    }
+    const updated: Course = { ...course!, name: courseName.trim(), professor: courseProfessor.trim(), color: courseColor, credits };
     await updateCourse(updated);
     setCourse(updated);
     setCourseModalVisible(false);
@@ -233,6 +241,8 @@ export default function CourseDetailScreen() {
             <Text style={styles.modalTitle}>Edit Course</Text>
             <TextInputField placeholder="Course name" value={courseName} onChangeText={setCourseName} />
             <TextInputField placeholder="Professor (optional)" value={courseProfessor} onChangeText={setCourseProfessor} />
+            <Text style={styles.label}>Credits:</Text>
+            <TextInputField placeholder="3" value={courseCredits} onChangeText={setCourseCredits} keyboardType="decimal-pad" />
             <Text style={styles.label}>Color:</Text>
             <View style={styles.colorRow}>
               {COLORS.map(color => (
@@ -261,11 +271,12 @@ export default function CourseDetailScreen() {
 }
 
 // Small helper component to avoid repeating TextInput styles (used by the Course edit modal)
-function TextInputField({ placeholder, value, onChangeText, multiline }: {
+function TextInputField({ placeholder, value, onChangeText, multiline, keyboardType }: {
   placeholder: string;
   value: string;
   onChangeText: (text: string) => void;
   multiline?: boolean;
+  keyboardType?: 'decimal-pad';
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -276,6 +287,7 @@ function TextInputField({ placeholder, value, onChangeText, multiline }: {
       value={value}
       onChangeText={onChangeText}
       multiline={multiline}
+      keyboardType={keyboardType}
     />
   );
 }

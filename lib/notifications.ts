@@ -94,6 +94,15 @@ export async function scheduleAssignmentReminders(
     }
 }
 
+// Clears every scheduled reminder. The launch sweep calls this before
+// rescheduling, so work from a semester that ended on ANOTHER device stops
+// reminding here too. Safe because this app only schedules these reminders
+// (CLAUDE.md gotcha #10).
+export async function cancelAllReminders(): Promise<void> {
+    if (Platform.OS === "web") return;
+    await Notifications.cancelAllScheduledNotificationsAsync();
+}
+
 // Cancels all reminders that may have been scheduled for one assignment.
 // Canceling an identifier that was never scheduled is a safe no-op in the
 // expo-notifications API, so this doesn't need to check what's currently

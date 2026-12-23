@@ -2,12 +2,14 @@
 // Tests for the grade math. Run with `npm test` (Node's built-in runner).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Assignment, Category } from "../types";
+import type { Assignment, Category, Course } from "../types";
 import {
+    calculatedLetter,
     formatPercentage,
     getAssignmentPercentage,
     getLetterGrade,
     meetsCutoff,
+    parseScore,
     summarizeCourse,
     summarizeGrades,
 } from "./grades.ts";
@@ -203,5 +205,43 @@ describe("summarizeCourse", () => {
         );
         assert.ok(percentage !== null);
         assert.equal(getLetterGrade(percentage, THRESHOLDS), "A");
+    });
+});
+
+describe("parseScore", () => {
+    test("both filled", () => {
+        assert.deepEqual(parseScore(" 18 ", "20"), { kind: "ok", earned: 18, possible: 20 });
+        assert.deepEqual(parseScore("0", "20"), { kind: "ok", earned: 0, possible: 20 });
+    });
+    test("blank and half-filled pairs aren't errors", () => {
+        assert.equal(parseScore(" ", "").kind, "blank");
+        assert.equal(parseScore("18", "").kind, "incomplete");
+        assert.equal(parseScore("", "20").kind, "incomplete");
+    });
+    test("rejects bad numbers", () => {
+        assert.equal(parseScore("-1", "20").kind, "error");
+        assert.equal(parseScore("abc", "20").kind, "error");
+        assert.equal(parseScore("5", "0").kind, "error");
+    });
+});
+
+describe("calculatedLetter", () => {
+    const course: Course = {
+        id: "course", name: "Course", professor: "", color: "", ...THRESHOLDS,
+        credits: 3, officialGrade: null,
+    };
+    test("uses only the course's own work", () => {
+        const other = { ...makeAssignment(0, 100), courseId: "other" };
+        assert.equal(calculatedLetter(course, [makeAssignment(95, 100), other], []), "A");
+    });
+    test("null when nothing is graded", () => {
+        assert.equal(calculatedLetter(course, [makeAssignment(null, null)], []), null);
+        assert.equal(calculatedLetter(course, [], []), null);
+    });
+    test("uses category weights and the course's cutoffs", () => {
+        const work = [makeAssignment(100, 100, "hw"), makeAssignment(70, 100, "exam")];
+        const categories = [makeCategory("hw", 20), makeCategory("exam", 80)];
+        assert.equal(calculatedLetter(course, work, categories), "C"); // 76%
+        assert.equal(calculatedLetter({ ...course, gradeBMin: 75 }, work, categories), "B");
     });
 });

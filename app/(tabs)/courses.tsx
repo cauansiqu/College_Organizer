@@ -6,6 +6,7 @@ import { Course } from '../../types';
 import { fonts, tintColor, courseColors, type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 import { notify, confirmDestructive } from '../../utils/alerts';
+import { MAX_CREDITS, MIN_CREDITS, parseCredits } from '../../utils/semesters';
 
 const COLORS = courseColors;
 
@@ -17,6 +18,7 @@ export default function CoursesScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [name, setName] = useState('');
   const [professor, setProfessor] = useState('');
+  const [credits, setCredits] = useState('3'); // text while typing; parsed on save
   const [selectedColor, setSelectedColor] = useState(COLORS[0]);
 
   async function loadCourses() {
@@ -36,6 +38,7 @@ export default function CoursesScreen() {
   function openModal() {
     setName('');
     setProfessor('');
+    setCredits('3');
     setSelectedColor(COLORS[0]);
     setModalVisible(true);
   }
@@ -45,12 +48,19 @@ export default function CoursesScreen() {
       notify('Missing info', 'Please enter a course name.');
       return;
     }
+    const parsedCredits = parseCredits(credits);
+    if (parsedCredits == null) {
+      notify('Invalid credits', `Credits must be a number from ${MIN_CREDITS} to ${MAX_CREDITS}.`);
+      return;
+    }
 
     const newCourse: Course = {
       id: Date.now().toString(),
       name: name.trim(),
       professor: professor.trim(),
       color: selectedColor,
+      credits: parsedCredits,
+      officialGrade: null,
       // Matches the DB column defaults — saveCourse() doesn't send these on
       // insert, so Postgres fills them in; kept here just to satisfy the type.
       gradeAMin: 90,
@@ -122,6 +132,14 @@ export default function CoursesScreen() {
               placeholder="Professor (optional)"
               value={professor}
               onChangeText={setProfessor}
+            />
+            <Text style={styles.colorLabel}>Credits:</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="3"
+              value={credits}
+              onChangeText={setCredits}
+              keyboardType="decimal-pad"
             />
 
             <Text style={styles.colorLabel}>Pick a color:</Text>

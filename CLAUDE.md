@@ -33,7 +33,7 @@ runs on iOS, Android, and in a browser.
 | Framework | Expo SDK 58 (React Native) + Expo Router (file-based routing) |
 | Language | TypeScript (strict mode on) |
 | Local storage | AsyncStorage (Supabase auth session, theme choice, and the "Show work shifts" toggle — all app data lives in Supabase) |
-| Backend | Supabase Postgres — courses/assignments/categories, the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta) and profiles, scoped per user via RLS; Supabase Storage (private `avatars` bucket) for profile photos |
+| Backend | Supabase Postgres — courses/assignments/categories, the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta), semesters and profiles, scoped per user via RLS; Supabase Storage (private `avatars` bucket) for profile photos |
 | Notifications | `expo-notifications` — local (on-device) scheduled reminders only, mobile only (iOS/Android); no push server |
 | Web hosting | Vercel — live at college-organizer-virid.vercel.app (env vars and build config are set in Vercel's dashboard, not in this repo) |
 | CI | GitHub Actions (type-check + lint + tests on pull requests and push to main) |
@@ -62,7 +62,7 @@ app/                       Every screen (Expo Router: folder names = routes)
   _layout.tsx              Root layout — tracks the Supabase session and gates
                            (tabs)/course/settings vs (auth) with Stack.Protected
   settings.tsx             Settings screen (gear in every tab's header):
-                           account/demo card, appearance, show work shifts,
+                           account/demo card, semester section, appearance, show work shifts,
                            about links, version, sign out / leave demo
   profile.tsx              Profile screen (from the Settings account card; not
                            for demo users): photo, name/school/major/graduation,
@@ -83,6 +83,12 @@ app/                       Every screen (Expo Router: folder names = routes)
   course/
     [id].tsx               Course detail screen (dynamic route)
 
+  semester/
+    new.tsx                "Start new semester" (from Settings)
+    past.tsx               Past semesters list with cumulative GPA
+    [id].tsx               One past semester: GPA, courses, score and official
+                           grade editing only — no add/delete/rename
+
 components/
   AssignmentFormModal.tsx  Shared Add/Edit assignment popup (used by BOTH
                            assignments.tsx and course/[id].tsx — edit here once)
@@ -94,6 +100,8 @@ components/
                            calendar or day list) — mark complete, edit, delete
   GradeThresholdsModal.tsx  Edit a course's letter-grade cutoffs and manage
                            its weighted grade categories (add/edit/delete)
+  SemesterEditSheet.tsx    Edit a semester's name and optional dates
+  PastAssignmentRow.tsx    An assignment in a past semester (score inputs only)
   PlanDayCard.tsx          One day's card in the Plan agenda (due items, plan
                            tasks, shifts)
   PlanItems.tsx            DueItem / ShiftItem rows shared by the Plan views
@@ -102,7 +110,7 @@ components/
 
 storage/storage.ts         ALL data reads/writes. Every screen goes through this
                            file — queries Supabase, scoped to the logged-in user.
-types/index.ts             Course, Assignment, and Category type definitions, plus
+types/index.ts             Course, Assignment, Category and Semester types, plus
                            the planner types (PlanTask, WorkShift, PlannerChange,
                            PlannerMeta) and Profile / ProfileFields
 constants/theme.ts         All colors and fonts, defined once
@@ -114,6 +122,8 @@ utils/alerts.ts            notify() / confirmDestructive() — cross-platform al
 utils/grades.ts            Grade math — percentage/letter-grade calculation,
                            weighted category averaging
 utils/grades.test.ts       Unit tests for grades.ts (Node's built-in test runner)
+utils/semesters.ts         Semester names, credit-weighted GPA, form validation
+utils/semesters.test.ts    Unit tests for semesters.ts
 utils/plan.ts              Date and label helpers for the Plan tab
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
 utils/profile.ts           initials(), profileSummary(), graduation term helpers
@@ -290,6 +300,22 @@ Supabase auth session (via `lib/supabase.ts`), the theme choice
 different user now correctly shows that user's own (empty, unless they've
 added data) courses and assignments, not anyone else's.
 
+**Semesters.** Every course belongs to a semester and each user has at most
+one current one (enforced by a partial unique index).
+- `getCourses()`, `getAssignments()`, `getCategories()` and `getPlanTasks()`
+  return ONLY the current semester's rows, so every tab follows it without
+  knowing about semesters. Assignments and plan tasks with no course always
+  count as current. For another semester, use `getSemesterData(id)`.
+- `ensureCurrentSemester()` creates the current semester if there isn't one.
+- Trigger `courses_set_semester`: a course inserted without `semester_id` (the
+  planner's SQL, a future sync) joins that user's current semester.
+- RPC `start_new_semester(p_name, p_start, p_end)` switches semesters in one
+  transaction. Never do it as two separate updates.
+- Past semesters: change scores with `updateAssignmentScore()` and
+  `setOfficialGrade()`, not `updateAssignment()`, which schedules reminders.
+- GPA uses `official_grade` when set, otherwise the calculated letter. Courses
+  with neither are left out.
+
 **Semester planner.** The Plan tab shows due items, plan tasks, work shifts
 and recent changes. The app only READS planner data, apart from checking off
 plan tasks (`setPlanTaskCompleted`). For real accounts, nothing in this repo
@@ -306,8 +332,9 @@ done in `app/_layout.tsx`, *not* the button, so the tabs never mount on an
 empty account: the layout derives `needsDemoSeed` (anonymous user without
 `user_metadata.demo_seeded`), keeps showing the loading spinner while it's
 true, and calls `seedDemoData()` (`lib/demo.ts`) once per user id. That
-clears any partial rows (planner tables included), bulk-inserts 4 courses +
-~12 assignments with due dates relative to today, plus 14 plan tasks, 5 work
+clears any partial rows (planner tables and semesters included), adds a small
+past semester ("Fall 2026", 2 courses), then bulk-inserts 4 courses +
+~12 assignments into the current semester with due dates relative to today, plus 14 plan tasks, 5 work
 shifts, 2 activity-log entries and a `planner_meta` row, then sets
 `demo_seeded: true` via `supabase.auth.updateUser()` — which fires `onAuthStateChange` with the
 updated user and clears the spinner. If seeding fails the user is notified
@@ -323,6 +350,16 @@ anonymous users periodically.
 ## Database schema (Supabase — source of truth is `supabase/migrations/`)
 
 ```sql
+create table semesters (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name text not null,                         -- 1-40 characters
+  start_date date,                            -- both dates optional; end >= start
+  end_date date,
+  is_current boolean not null default false,  -- at most one true per user (partial unique index)
+  created_at timestamptz not null default now()
+);
+
 create table courses (
   id uuid primary key default gen_random_uuid(),
   name varchar not null,
@@ -333,7 +370,10 @@ create table courses (
   grade_b_min numeric not null default 80,
   grade_c_min numeric not null default 70,
   grade_d_min numeric not null default 60,
-  code text                                   -- e.g. 'CS 330'
+  code text,                                  -- e.g. 'CS 330'
+  semester_id uuid references semesters(id) on delete no action,  -- filled by trigger if null
+  credits numeric not null default 3,         -- > 0 and <= 12
+  official_grade text                         -- A|B|C|D|F; overrides the calculated letter
 );
 
 create table assignments (
@@ -422,7 +462,11 @@ must NOT delete its assignments (the app's own confirmation dialog promises
 this). `categories.course_id on delete cascade` is the opposite on purpose —
 a category has no meaning without its course.
 
-RLS is enabled on all eight tables, with `select`/`insert`/`update`/`delete`
+`courses.semester_id on delete no action` blocks deleting a semester that
+still has courses. It isn't `restrict` because that could also block deleting
+a user, which cascades to both tables.
+
+RLS is enabled on all nine tables, with `select`/`insert`/`update`/`delete`
 policies scoping every row to `auth.uid() = user_id`.
 
 `profiles` and the `avatars` bucket differ on purpose:

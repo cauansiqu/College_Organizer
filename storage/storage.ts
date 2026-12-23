@@ -1,9 +1,10 @@
 import { supabase } from "../lib/supabase";
 import { cancelAssignmentReminders, scheduleAssignmentReminders } from "../lib/notifications";
+import { semesterNameForDate } from "../utils/semesters";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import {
     Course, Assignment, Category, PlanTask, WorkShift, PlannerChange, PlannerMeta,
-    Profile, ProfileFields,
+    Profile, ProfileFields, Semester, SemesterFields,
 } from "../types";
 
 // The DB uses snake_case columns; the app's types use camelCase. These
@@ -20,6 +21,18 @@ type CourseRow = {
     grade_c_min: number;
     grade_d_min: number;
     code: string | null;
+    semester_id: string | null;
+    credits: number;
+    official_grade: Course["officialGrade"];
+};
+
+type SemesterRow = {
+    id: string;
+    name: string;
+    start_date: string | null;
+    end_date: string | null;
+    is_current: boolean;
+    created_at: string;
 };
 
 type AssignmentRow = {
@@ -112,6 +125,20 @@ function courseFromRow(row: CourseRow): Course {
         gradeCMin: row.grade_c_min,
         gradeDMin: row.grade_d_min,
         code: row.code ?? null,
+        semesterId: row.semester_id ?? null,
+        credits: row.credits,
+        officialGrade: row.official_grade ?? null,
+    };
+}
+
+function semesterFromRow(row: SemesterRow): Semester {
+    return {
+        id: row.id,
+        name: row.name,
+        startDate: row.start_date ?? null,
+        endDate: row.end_date ?? null,
+        isCurrent: row.is_current,
+        createdAt: row.created_at,
     };
 }
 
@@ -197,30 +224,194 @@ async function currentUserId(): Promise<string> {
     return userId;
 }
 
-// --- COURSES ---
+// --- SEMESTERS ---
 
-// Load all courses belonging to the current user
-export async function getCourses(): Promise<Course[]> {
+// The user's current semester, or null if they have none yet
+export async function getCurrentSemester(): Promise<Semester | null> {
+    const userId = await currentUserId();
+    const { data, error } = await supabase
+        .from("semesters")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("is_current", true)
+        .maybeSingle();
+    if (error) throw error;
+    return data ? semesterFromRow(data) : null;
+}
+
+const UNIQUE_VIOLATION = "23505"; // Postgres error code
+
+async function findOrCreateCurrentSemester(): Promise<Semester> {
+    const existing = await getCurrentSemester();
+    if (existing) return existing;
+
+    const userId = await currentUserId();
+    const { data, error } = await supabase
+        .from("semesters")
+        .insert({ user_id: userId, name: semesterNameForDate(new Date()), is_current: true })
+        .select()
+        .single();
+    if (error) {
+        // Another device or tab created it first; the DB only allows one
+        if (error.code === UNIQUE_VIOLATION) {
+            const other = await getCurrentSemester();
+            if (other) return other;
+        }
+        throw error;
+    }
+
+    // Courses added before the user had any semester would otherwise never
+    // show up (the insert trigger had nothing to point them at).
+    const { error: claimError } = await supabase
+        .from("courses")
+        .update({ semester_id: data.id })
+        .eq("user_id", userId)
+        .is("semester_id", null);
+    if (claimError) throw claimError;
+
+    return semesterFromRow(data);
+}
+
+// The current semester, created if there isn't one (e.g. a new account).
+// Screens load courses, assignments and categories at the same time, so
+// overlapping calls share one request instead of each doing their own.
+let pendingEnsure: Promise<Semester> | null = null;
+export function ensureCurrentSemester(): Promise<Semester> {
+    if (!pendingEnsure) {
+        pendingEnsure = findOrCreateCurrentSemester().finally(() => {
+            pendingEnsure = null;
+        });
+    }
+    return pendingEnsure;
+}
+
+// All of the user's semesters, newest first. Ordered by creation because
+// dates are optional.
+export async function getSemesters(): Promise<Semester[]> {
+    const userId = await currentUserId();
+    const { data, error } = await supabase
+        .from("semesters")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map(semesterFromRow);
+}
+
+// Rename a semester or change its dates (null clears a date)
+export async function updateSemester(id: string, fields: SemesterFields): Promise<void> {
+    const { error } = await supabase
+        .from("semesters")
+        .update({
+            name: fields.name.trim(),
+            start_date: fields.startDate,
+            end_date: fields.endDate,
+        })
+        .eq("id", id);
+    if (error) throw error;
+}
+
+// End the current semester and start a new one. The database function does
+// both steps in one transaction, so a failure can't leave zero or two.
+export async function startNewSemester(
+    name: string,
+    startDate: string | null,
+    endDate: string | null,
+): Promise<Semester> {
+    const old = await getCurrentSemester();
+    const oldAssignments = old ? await fetchAssignments(old.id) : [];
+
+    const { data, error } = await supabase.rpc("start_new_semester", {
+        p_name: name.trim(),
+        p_start: startDate,
+        p_end: endDate,
+    });
+    if (error) throw error;
+
+    // Stop this phone reminding about the semester that just ended.
+    // Best-effort: the switch already happened, and the next launch clears
+    // leftovers anyway.
+    try {
+        for (const a of oldAssignments) await cancelAssignmentReminders(a.id);
+    } catch (e) {
+        console.warn("Could not cancel old reminders:", e);
+    }
+    return semesterFromRow(data as SemesterRow);
+}
+
+export type SemesterData = {
+    courses: Course[];
+    assignments: Assignment[];
+    categories: Category[];
+};
+
+// Everything in one specific semester, for the past-semester screens
+export async function getSemesterData(semesterId: string): Promise<SemesterData> {
+    const [courses, assignments, categories] = await Promise.all([
+        fetchCourses(semesterId), fetchAssignments(semesterId), fetchCategories(semesterId),
+    ]);
+    return { courses, assignments, categories };
+}
+
+// The fetch* helpers load ONE semester's rows. Assignments and categories
+// have no semester of their own, so they're matched through their course:
+// `courses!inner` drops rows whose course isn't in the semester.
+
+async function fetchCourses(semesterId: string): Promise<Course[]> {
     const userId = await currentUserId();
     const { data, error } = await supabase
         .from("courses")
         .select("*")
-        .eq("user_id", userId);
+        .eq("user_id", userId)
+        .eq("semester_id", semesterId);
     if (error) throw error;
     return (data ?? []).map(courseFromRow);
 }
 
+async function fetchAssignments(semesterId: string): Promise<Assignment[]> {
+    const userId = await currentUserId();
+    const { data, error } = await supabase
+        .from("assignments")
+        .select("*, courses!inner(semester_id)")
+        .eq("user_id", userId)
+        .eq("courses.semester_id", semesterId);
+    if (error) throw error;
+    return (data ?? []).map(assignmentFromRow);
+}
+
+async function fetchCategories(semesterId: string): Promise<Category[]> {
+    const userId = await currentUserId();
+    const { data, error } = await supabase
+        .from("categories")
+        .select("*, courses!inner(semester_id)")
+        .eq("user_id", userId)
+        .eq("courses.semester_id", semesterId);
+    if (error) throw error;
+    return (data ?? []).map(categoryFromRow);
+}
+
+// --- COURSES ---
+
+// Load the current semester's courses
+export async function getCourses(): Promise<Course[]> {
+    return fetchCourses((await ensureCurrentSemester()).id);
+}
+
 // Save a new course. Postgres generates the real id — the id on the
 // passed-in course object is ignored, and the DB-created row is returned
-// so callers can use its real id instead.
+// so callers can use its real id instead. New courses always join the
+// current semester.
 export async function saveCourse(course: Course): Promise<Course> {
     const userId = await currentUserId();
+    const semester = await ensureCurrentSemester();
     const { data, error } = await supabase
         .from("courses")
         .insert({
             name: course.name,
             professor: course.professor,
             color: course.color,
+            credits: course.credits,
+            semester_id: semester.id,
             user_id: userId,
         })
         .select()
@@ -237,13 +428,24 @@ export async function deleteCourse(id: string): Promise<void> {
 
 // --- ASSIGNMENTS ---
 
-// Load all assignments belonging to the current user
+// Load the current semester's assignments, plus any with no course. Those
+// can't belong to a semester, and hiding them would make a deleted course's
+// assignments vanish, which the delete dialog promises won't happen.
 export async function getAssignments(): Promise<Assignment[]> {
+    const semester = await ensureCurrentSemester();
+    const [inSemester, noCourse] = await Promise.all([
+        fetchAssignments(semester.id), fetchAssignmentsWithoutCourse(),
+    ]);
+    return [...inSemester, ...noCourse];
+}
+
+async function fetchAssignmentsWithoutCourse(): Promise<Assignment[]> {
     const userId = await currentUserId();
     const { data, error } = await supabase
         .from("assignments")
         .select("*")
-        .eq("user_id", userId);
+        .eq("user_id", userId)
+        .is("course_id", null);
     if (error) throw error;
     return (data ?? []).map(assignmentFromRow);
 }
@@ -311,12 +513,40 @@ export async function updateCourse(updated: Course): Promise<void> {
             name: updated.name,
             professor: updated.professor,
             color: updated.color,
+            credits: updated.credits,
             grade_a_min: updated.gradeAMin,
             grade_b_min: updated.gradeBMin,
             grade_c_min: updated.gradeCMin,
             grade_d_min: updated.gradeDMin,
         })
         .eq("id", updated.id);
+    if (error) throw error;
+}
+
+// Set or clear (null) a course's official grade. Writes only that column, so
+// a past semester's course can't be changed in any other way.
+export async function setOfficialGrade(
+    courseId: string,
+    grade: Course["officialGrade"],
+): Promise<void> {
+    const { error } = await supabase
+        .from("courses")
+        .update({ official_grade: grade })
+        .eq("id", courseId);
+    if (error) throw error;
+}
+
+// Save only an assignment's score. For past semesters: unlike
+// updateAssignment, it never schedules reminders for old work.
+export async function updateAssignmentScore(
+    id: string,
+    pointsEarned: number | null,
+    pointsPossible: number | null,
+): Promise<void> {
+    const { error } = await supabase
+        .from("assignments")
+        .update({ points_earned: pointsEarned, points_possible: pointsPossible })
+        .eq("id", id);
     if (error) throw error;
 }
 
@@ -347,15 +577,9 @@ export async function updateAssignment(updated: Assignment): Promise<void> {
 
 // --- CATEGORIES ---
 
-// Load all categories belonging to the current user
+// Load the current semester's categories
 export async function getCategories(): Promise<Category[]> {
-    const userId = await currentUserId();
-    const { data, error } = await supabase
-        .from("categories")
-        .select("*")
-        .eq("user_id", userId);
-    if (error) throw error;
-    return (data ?? []).map(categoryFromRow);
+    return fetchCategories((await ensureCurrentSemester()).id);
 }
 
 // Save a new category. Postgres generates the real id, same as saveCourse.
@@ -398,18 +622,32 @@ export async function deleteCategory(id: string): Promise<void> {
 
 // Load the current user's plan tasks between two "YYYY-MM-DD" dates
 // (inclusive), in the order they should appear: by day, then sort_order.
+// Same rule as getAssignments: the current semester's, plus tasks with no course.
 export async function getPlanTasks(fromDate: string, toDate: string): Promise<PlanTask[]> {
     const userId = await currentUserId();
-    const { data, error } = await supabase
-        .from("plan_tasks")
-        .select("*")
-        .eq("user_id", userId)
-        .gte("plan_date", fromDate)
-        .lte("plan_date", toDate)
-        .order("plan_date", { ascending: true })
-        .order("sort_order", { ascending: true });
-    if (error) throw error;
-    return (data ?? []).map(planTaskFromRow);
+    const semester = await ensureCurrentSemester();
+    const [inSemester, noCourse] = await Promise.all([
+        supabase
+            .from("plan_tasks")
+            .select("*, courses!inner(semester_id)")
+            .eq("user_id", userId)
+            .eq("courses.semester_id", semester.id)
+            .gte("plan_date", fromDate)
+            .lte("plan_date", toDate),
+        supabase
+            .from("plan_tasks")
+            .select("*")
+            .eq("user_id", userId)
+            .is("course_id", null)
+            .gte("plan_date", fromDate)
+            .lte("plan_date", toDate),
+    ]);
+    if (inSemester.error) throw inSemester.error;
+    if (noCourse.error) throw noCourse.error;
+    // Sorted here because the rows come from two queries
+    return [...inSemester.data, ...noCourse.data]
+        .map(planTaskFromRow)
+        .sort((a, b) => a.planDate.localeCompare(b.planDate) || a.sortOrder - b.sortOrder);
 }
 
 // Mark a plan task done/not done. RLS limits this to the user's own rows.

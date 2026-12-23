@@ -34,6 +34,31 @@ export function isAssignmentGraded(
     return getAssignmentPercentage(a) !== null;
 }
 
+// What a typed earned/possible pair means. Shared by the Grades tab and past
+// semesters so both accept and reject the same input.
+export type ParsedScore =
+    | { kind: "blank" }         // both empty: clear the score
+    | { kind: "incomplete" }    // only one filled: probably still typing
+    | { kind: "error"; message: string }
+    | { kind: "ok"; earned: number; possible: number };
+
+export function parseScore(earnedInput: string, possibleInput: string): ParsedScore {
+    const earnedText = earnedInput.trim();
+    const possibleText = possibleInput.trim();
+    if (!earnedText && !possibleText) return { kind: "blank" };
+    if (!earnedText || !possibleText) return { kind: "incomplete" };
+
+    const earned = parseFloat(earnedText);
+    const possible = parseFloat(possibleText);
+    if (!Number.isFinite(earned) || earned < 0) {
+        return { kind: "error", message: "Points earned must be a number of 0 or more." };
+    }
+    if (!Number.isFinite(possible) || possible <= 0) {
+        return { kind: "error", message: "Points possible must be greater than 0." };
+    }
+    return { kind: "ok", earned, possible };
+}
+
 export type CourseGradeSummary = {
     earned: number;
     possible: number;
@@ -165,4 +190,18 @@ export function summarizeCourse(
         uncategorizedGradedCount,
         categoryBreakdown,
     };
+}
+
+// A course's letter from its scores, or null if nothing is graded yet. Takes
+// full lists and picks out the course's own rows.
+export function calculatedLetter(
+    course: Course,
+    assignments: Assignment[],
+    categories: Category[]
+): LetterGrade | null {
+    const { percentage } = summarizeCourse(
+        assignments.filter((a) => a.courseId === course.id),
+        categories.filter((c) => c.courseId === course.id)
+    );
+    return percentage != null ? getLetterGrade(percentage, thresholdsFromCourse(course)) : null;
 }
