@@ -195,6 +195,16 @@ function RootNavigator() {
               headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
             }}
           />
+          {/* Opened from the account card in Settings (not for demo visitors) */}
+          <Stack.Screen
+            name="profile"
+            options={{
+              title: 'Profile',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
         </Stack.Protected>
 
         {/* Signed out — login/signup */}
