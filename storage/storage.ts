@@ -1,7 +1,9 @@
 import { supabase } from "../lib/supabase";
 import { cancelAssignmentReminders, scheduleAssignmentReminders } from "../lib/notifications";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import {
     Course, Assignment, Category, PlanTask, WorkShift, PlannerChange, PlannerMeta,
+    Profile, ProfileFields,
 } from "../types";
 
 // The DB uses snake_case columns; the app's types use camelCase. These
@@ -78,6 +80,26 @@ type PlannerMetaRow = {
     sling_synced_at: string | null;
     plan_made_at: string | null;
 };
+
+type ProfileRow = {
+    full_name: string | null;
+    school: string | null;
+    major: string | null;
+    graduation_term: string | null;
+    avatar_path: string | null;
+    updated_at: string | null;
+};
+
+function profileFromRow(row: ProfileRow): Profile {
+    return {
+        fullName: row.full_name ?? null,
+        school: row.school ?? null,
+        major: row.major ?? null,
+        graduationTerm: row.graduation_term ?? null,
+        avatarPath: row.avatar_path ?? null,
+        updatedAt: row.updated_at ?? null,
+    };
+}
 
 function courseFromRow(row: CourseRow): Course {
     return {
@@ -440,4 +462,135 @@ export async function getPlannerMeta(): Promise<PlannerMeta | null> {
         .maybeSingle();
     if (error) throw error;
     return data ? plannerMetaFromRow(data) : null;
+}
+
+// --- PROFILE ---
+
+const AVATAR_BUCKET = "avatars";
+const AVATAR_SIZE = 512; // px, square
+
+// Load the current user's profile. null until they first save one —
+// maybeSingle() returns null on zero rows instead of throwing.
+export async function getProfile(): Promise<Profile | null> {
+    const userId = await currentUserId();
+    const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
+    if (error) throw error;
+    return data ? profileFromRow(data) : null;
+}
+
+// Create or update the profile's text fields. Blank strings become null so
+// "cleared" and "never set" look the same. updated_at is set here because
+// the column default only applies on insert, not on the update half of upsert.
+export async function saveProfile(fields: ProfileFields): Promise<void> {
+    const userId = await currentUserId();
+    const clean = (v: string | null) => (v && v.trim() ? v.trim() : null);
+    const { error } = await supabase.from("profiles").upsert(
+        {
+            user_id: userId,
+            full_name: clean(fields.fullName),
+            school: clean(fields.school),
+            major: clean(fields.major),
+            graduation_term: clean(fields.graduationTerm),
+            updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+    );
+    if (error) throw error;
+}
+
+// Sets only avatar_path, creating the profile row if there isn't one yet.
+async function setAvatarPath(userId: string, path: string | null): Promise<void> {
+    const { error } = await supabase.from("profiles").upsert(
+        { user_id: userId, avatar_path: path, updated_at: new Date().toISOString() },
+        { onConflict: "user_id" },
+    );
+    if (error) throw error;
+}
+
+// Turns a picked image (any size/shape) into a 512x512 JPEG and returns its
+// bytes. Crops to a centered square first: the web picker has no cropper, so
+// a plain 512x512 resize would stretch a non-square photo. base64 output is
+// used because it works the same for web's data:/blob: URIs and native's
+// file:// URIs; atob is built into browsers and Hermes, so no extra library.
+async function toSquareJpeg(uri: string): Promise<Uint8Array> {
+    const original = await ImageManipulator.manipulate(uri).renderAsync();
+    const side = Math.min(original.width, original.height);
+    const rendered = await ImageManipulator.manipulate(original)
+        .crop({
+            originX: Math.floor((original.width - side) / 2),
+            originY: Math.floor((original.height - side) / 2),
+            width: side,
+            height: side,
+        })
+        .resize({ width: AVATAR_SIZE, height: AVATAR_SIZE })
+        .renderAsync();
+    const { base64 } = await rendered.saveAsync({
+        format: SaveFormat.JPEG,
+        compress: 0.8,
+        base64: true,
+    });
+    if (!base64) throw new Error("Could not process the image.");
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
+// Upload a new profile photo from a picked image's uri and return its path.
+// Every upload gets a new file name, so a cached copy of the old photo can
+// never be shown for the new one. Order matters: upload → save avatar_path →
+// only then delete the old file. If saving the path fails, the new file is
+// removed again so nothing points at it; deleting the old file is best-effort
+// (a failure only leaves an unused file behind, never a broken photo).
+export async function uploadAvatar(uri: string): Promise<string> {
+    const userId = await currentUserId();
+    const previousPath = (await getProfile())?.avatarPath ?? null;
+    const bytes = await toSquareJpeg(uri);
+
+    // First folder must be the user id — the storage policies check it
+    const path = `${userId}/avatar-${Date.now()}.jpg`;
+    const { error: uploadError } = await supabase.storage
+        .from(AVATAR_BUCKET)
+        .upload(path, bytes, { contentType: "image/jpeg" });
+    if (uploadError) throw uploadError;
+
+    try {
+        await setAvatarPath(userId, path);
+    } catch (e) {
+        await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+        throw e;
+    }
+
+    if (previousPath && previousPath !== path) {
+        const { error } = await supabase.storage.from(AVATAR_BUCKET).remove([previousPath]);
+        if (error) console.warn("Could not delete the old avatar:", error.message);
+    }
+    return path;
+}
+
+// Delete the current photo (whatever avatar_path points to) and clear the path.
+export async function removeAvatar(): Promise<void> {
+    const userId = await currentUserId();
+    const path = (await getProfile())?.avatarPath;
+    if (!path) return;
+    const { error } = await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+    if (error) throw error;
+    await setAvatarPath(userId, null);
+}
+
+// The bucket is private, so photos are shown through a signed URL that
+// expires after an hour. null if it can't be created (e.g. file missing).
+export async function getAvatarUrl(path: string): Promise<string | null> {
+    const { data, error } = await supabase.storage
+        .from(AVATAR_BUCKET)
+        .createSignedUrl(path, 60 * 60);
+    if (error) {
+        console.warn("Could not load the avatar:", error.message);
+        return null;
+    }
+    return data.signedUrl;
 }

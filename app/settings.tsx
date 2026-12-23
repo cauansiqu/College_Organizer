@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { View, Text, Pressable, ScrollView, Switch, StyleSheet, Linking, Platform } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  View, Text, Pressable, ScrollView, Switch, StyleSheet, Linking, Platform, Image,
+} from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
 import type { Session } from '@supabase/supabase-js';
@@ -9,6 +12,9 @@ import { supabase } from '../lib/supabase';
 import { useShowWorkShifts } from '../lib/showWorkShifts';
 import { consumeSignupRequest, requestSignup } from '../lib/authIntent';
 import { notify } from '../utils/alerts';
+import { getAvatarUrl, getProfile } from '../storage/storage';
+import { initials, profileSummary } from '../utils/profile';
+import type { Profile } from '../types';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -42,6 +48,32 @@ export default function SettingsScreen() {
 
   const isDemo = !!session?.user.is_anonymous;
   const email = session?.user.email ?? '';
+
+  // Profile for the account card. Reloaded every time Settings is focused,
+  // so edits made on the Profile screen show up on the way back. Demo
+  // visitors keep the demo card and never load a profile.
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const summary = profileSummary(profile);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!session || session.user.is_anonymous) return;
+      let active = true; // ignore results if the screen lost focus meanwhile
+      (async () => {
+        try {
+          const p = await getProfile();
+          const url = p?.avatarPath ? await getAvatarUrl(p.avatarPath) : null;
+          if (!active) return;
+          setProfile(p);
+          setAvatarUrl(url);
+        } catch (e) {
+          console.warn('Could not load profile:', e);
+        }
+      })();
+      return () => { active = false; };
+    }, [session]),
+  );
   const currentThemeLabel = THEME_OPTIONS.find(o => o.mode === mode)?.label ?? 'System';
 
   // Same sign-out Home used before. No navigation needed on success:
@@ -91,13 +123,28 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       ) : (
-        // --- Account card (Profile page comes in a later step) ---
-        <View style={[styles.card, styles.accountCard]}>
+        // --- Account card: photo or initials, name (or email), summary → Profile ---
+        <Pressable
+          onPress={() => router.push('/profile')}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile"
+          style={({ pressed }) => [styles.card, styles.accountCard, pressed && styles.pressed]}
+        >
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{email.charAt(0).toUpperCase()}</Text>
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <Text style={styles.avatarText}>{initials(profile?.fullName, email)}</Text>
+            )}
           </View>
-          <Text style={styles.accountEmail} numberOfLines={1}>{email}</Text>
-        </View>
+          <View style={styles.accountText}>
+            <Text style={styles.accountName} numberOfLines={1}>
+              {profile?.fullName || email}
+            </Text>
+            {!!summary && <Text style={styles.accountSummary} numberOfLines={1}>{summary}</Text>}
+          </View>
+          <Ionicons name="chevron-forward" size={14} color={colors.muted} />
+        </Pressable>
       )}
 
       {/* --- Preferences --- */}
@@ -299,10 +346,13 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   accountCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   avatar: {
     width: 32, height: 32, borderRadius: 16, backgroundColor: colors.amber,
-    alignItems: 'center', justifyContent: 'center',
+    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
   },
-  avatarText: { fontSize: 15, fontWeight: '700', color: colors.onAccent },
-  accountEmail: { flex: 1, fontSize: 14, color: colors.slate },
+  avatarImage: { width: 32, height: 32 },
+  avatarText: { fontSize: 13, fontWeight: '700', color: colors.onAccent },
+  accountText: { flex: 1, gap: 2 },
+  accountName: { fontSize: 14, color: colors.slate },
+  accountSummary: { fontSize: 12, color: colors.muted },
 
   demoCard: { backgroundColor: colors.primary, borderRadius: 10, padding: 16, gap: 8 },
   demoTitle: { fontSize: 18, fontFamily: fonts.display, color: colors.headerText },

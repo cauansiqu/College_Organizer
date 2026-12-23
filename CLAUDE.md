@@ -33,7 +33,7 @@ runs on iOS, Android, and in a browser.
 | Framework | Expo SDK 58 (React Native) + Expo Router (file-based routing) |
 | Language | TypeScript (strict mode on) |
 | Local storage | AsyncStorage (Supabase auth session, theme choice, and the "Show work shifts" toggle — all app data lives in Supabase) |
-| Backend | Supabase Postgres — courses/assignments/categories plus the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta), scoped per user via RLS |
+| Backend | Supabase Postgres — courses/assignments/categories, the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta) and profiles, scoped per user via RLS; Supabase Storage (private `avatars` bucket) for profile photos |
 | Notifications | `expo-notifications` — local (on-device) scheduled reminders only, mobile only (iOS/Android); no push server |
 | Web hosting | Vercel — live at college-organizer-virid.vercel.app (env vars and build config are set in Vercel's dashboard, not in this repo) |
 | CI | GitHub Actions (type-check + lint + tests on pull requests and push to main) |
@@ -64,6 +64,9 @@ app/                       Every screen (Expo Router: folder names = routes)
   settings.tsx             Settings screen (gear in every tab's header):
                            account/demo card, appearance, show work shifts,
                            about links, version, sign out / leave demo
+  profile.tsx              Profile screen (from the Settings account card; not
+                           for demo users): photo, name/school/major/graduation,
+                           email, change password
   (auth)/
     _layout.tsx            Auth group layout — header hidden
     index.tsx              Login/signup screen (toggles between the two)
@@ -101,7 +104,7 @@ storage/storage.ts         ALL data reads/writes. Every screen goes through this
                            file — queries Supabase, scoped to the logged-in user.
 types/index.ts             Course, Assignment, and Category type definitions, plus
                            the planner types (PlanTask, WorkShift, PlannerChange,
-                           PlannerMeta)
+                           PlannerMeta) and Profile / ProfileFields
 constants/theme.ts         All colors and fonts, defined once
 context/ThemeContext.tsx   Theme provider — System/Light/Dark saved per device
 utils/dates.ts             parseLocalDate() — the ONLY correct way to parse dates;
@@ -113,6 +116,8 @@ utils/grades.ts            Grade math — percentage/letter-grade calculation,
 utils/grades.test.ts       Unit tests for grades.ts (Node's built-in test runner)
 utils/plan.ts              Date and label helpers for the Plan tab
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
+utils/profile.ts           initials(), profileSummary(), graduation term helpers
+utils/profile.test.ts      Unit tests for profile.ts
 lib/notifications.ts       Due-date reminder scheduling via expo-notifications
                            (mobile only — no-ops on web, see gotcha #10)
 lib/demo.ts                seedDemoData() — sample courses, assignments, plan
@@ -252,6 +257,15 @@ prop — its callback to the parent form — is unrelated and fine.)
   browser. A passing export doesn't prove the page loads (see gotcha #11).
 - Finish with `npx expo-doctor` and a test on a real phone.
 
+### 14. A new screen fails `tsc` locally until the route types regenerate
+Typed routes are on (`app.json` → `experiments.typedRoutes`), so
+`router.push('/new-screen')` is checked against `.expo/types/router.d.ts`.
+That file is generated and gitignored, and only `npx expo start` rewrites it
+(`expo export` doesn't). After adding a screen, `npx tsc --noEmit` reports
+`'"/new-screen"' is not assignable to parameter of type ...` until the dev
+server has run once. Start it, wait for it to boot, then stop it. CI has no
+copy of the file, so it never sees this error. Don't "fix" it with a cast.
+
 ---
 
 ## Current state
@@ -387,6 +401,20 @@ create table planner_meta (     -- one row per user
   sling_synced_at timestamptz,
   plan_made_at timestamptz
 );
+
+-- Profile
+create table profiles (         -- one row per user, created on first save
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  full_name text,
+  school text,
+  major text,
+  graduation_term text,         -- e.g. 'Spring 2027'
+  avatar_path text,             -- '<user_id>/avatar-<timestamp>.jpg' in the avatars bucket
+  updated_at timestamptz default now()
+);
+
+-- Storage bucket 'avatars': PRIVATE, 2 MB limit, image/jpeg|png|webp.
+-- Policies on storage.objects: only when (storage.foldername(name))[1] = auth.uid()::text.
 ```
 
 `assignments.course_id on delete set null` is deliberate: deleting a course
@@ -394,8 +422,24 @@ must NOT delete its assignments (the app's own confirmation dialog promises
 this). `categories.course_id on delete cascade` is the opposite on purpose —
 a category has no meaning without its course.
 
-RLS is enabled on all seven tables, with `select`/`insert`/`update`/`delete`
+RLS is enabled on all eight tables, with `select`/`insert`/`update`/`delete`
 policies scoping every row to `auth.uid() = user_id`.
+
+`profiles` and the `avatars` bucket differ on purpose:
+- **Demo (anonymous) users can read but never write.** Every profiles
+  insert/update policy and every avatars insert/update/delete policy also
+  requires `coalesce((select auth.jwt()->>'is_anonymous')::boolean, false) = false`.
+  The app also hides Profile from demo visitors, but the database is what
+  enforces it.
+- **No delete policy on `profiles`.** The row goes away with the user via `on delete cascade`.
+- **The bucket is private.** Photos are shown through `getAvatarUrl()`, a
+  signed URL that lasts 1 hour. Never make the bucket public.
+- **Each upload is a new file** (`avatar-<timestamp>.jpg`), so no cache can
+  show the old photo. `uploadAvatar()` uploads, then saves `avatar_path`,
+  then deletes the previous file (best-effort).
+- **Photos are cropped in code.** `uploadAvatar()` crops to a centered square
+  before resizing to 512x512 JPEG, because the web image picker has no crop
+  step (`allowsEditing` is native-only).
 
 ---
 

@@ -45,6 +45,22 @@ export type Category = {
     weight: number | null;  // percentage weight; nullable to match the DB column
 }
 
+// --- Profile ---
+
+// The signed-in user's profile (one row per user). Every field is optional:
+// the row may not exist yet, and blank fields are stored as null.
+export type Profile = {
+    fullName: string | null;
+    school: string | null;
+    major: string | null;
+    graduationTerm: string | null;  // e.g. "Spring 2027"
+    avatarPath: string | null;      // path in the private 'avatars' bucket, e.g. "<user_id>/avatar-<timestamp>.jpg"
+    updatedAt: string | null;       // ISO timestamp
+}
+
+// The fields the Profile screen edits (everything but the photo and timestamp)
+export type ProfileFields = Pick<Profile, "fullName" | "school" | "major" | "graduationTerm">;
+
 // --- Semester Planner ---
 
 // One item on the day-by-day plan, optionally tied to a course/assignment
