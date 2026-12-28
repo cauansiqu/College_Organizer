@@ -30,6 +30,7 @@ import {
 import { Assignment, Category, Course, WorkShift } from "../../types";
 import { dueLabel, parseLocalDate, toLocalISODate } from "../../utils/dates";
 import { addDays } from "../../utils/plan";
+import { deleteConfirmation } from "../../utils/sync";
 import { useShowWorkShifts } from "../../lib/showWorkShifts";
 
 type SortMode = "date" | "priority";
@@ -167,9 +168,10 @@ export default function AssignmentsScreen() {
   }
 
   function handleDelete(id: string) {
+    const { title, message } = deleteConfirmation(assignments.find((a) => a.id === id));
     confirmDestructive(
-      "Delete Assignment",
-      "Are you sure?",
+      title,
+      message,
       "Delete",
       async () => {
         await deleteAssignment(id);

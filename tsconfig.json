@@ -15,5 +15,5 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],
-  "exclude": ["app-example"]
+  "exclude": ["app-example", "supabase/functions/*/index.ts"]
 }

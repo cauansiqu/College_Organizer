@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
     MOODLE_MESSAGES, connectionLabel, foundLabel, lastSyncedText, moodleSite, parseMoodleLink,
-    semesterTerm, termLabel,
+    semesterTerm, syncWaitText, termLabel,
 } from "./moodle.ts";
 
 const TOKEN = "ab12".repeat(10);
@@ -125,5 +125,12 @@ describe("status text", () => {
         assert.equal(foundLabel({ lastItemCount: 12, lastCourseCount: 4 }), "12 deadlines in 4 courses");
         assert.equal(foundLabel({ lastItemCount: 1, lastCourseCount: 1 }), "1 deadline in 1 course");
         assert.equal(foundLabel({ lastItemCount: 0, lastCourseCount: 0 }), "0 deadlines in 0 courses");
+    });
+
+    it("says how long to wait before syncing again", () => {
+        assert.equal(syncWaitText(120), "You can sync again in 2 minutes.");
+        assert.equal(syncWaitText(61), "You can sync again in 2 minutes.");
+        assert.equal(syncWaitText(60), "You can sync again in 1 minute.");
+        assert.equal(syncWaitText(15), "You can sync again in a few seconds.");
     });
 });

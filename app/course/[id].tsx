@@ -7,6 +7,7 @@ import { getCourses, getAssignments, getCategories, saveAssignment,
 import { Course, Assignment, Category } from '../../types';
 import AssignmentFormModal, { AssignmentFormValues } from '../../components/AssignmentFormModal';
 import { notify, confirmDestructive } from '../../utils/alerts';
+import { deleteConfirmation } from '../../utils/sync';
 import { MAX_CREDITS, MIN_CREDITS, parseCredits } from '../../utils/semesters';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { fonts, priorityColors, courseColors, type ThemeColors } from '../../constants/theme';
@@ -87,7 +88,8 @@ export default function CourseDetailScreen() {
   }
 
   function handleDeleteAssignment(assignId: string) {
-    confirmDestructive('Delete Assignment', 'Are you sure?', 'Delete', async () => {
+    const { title, message } = deleteConfirmation(assignments.find(a => a.id === assignId));
+    confirmDestructive(title, message, 'Delete', async () => {
       await deleteAssignment(assignId);
       setAssignments(prev => prev.filter(a => a.id !== assignId));
       closeAssignModal();

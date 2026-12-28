@@ -11,6 +11,7 @@ import { fonts, type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 import { parseLocalDate, toLocalISODate } from '../../utils/dates';
 import { notify, confirmDestructive } from '../../utils/alerts';
+import { deleteConfirmation } from '../../utils/sync';
 import {
   addDays, boardWeekStart, clockTime, groupByDay, isEmptyDay, localDayOf, monthDay,
   shiftTimeRange, shortDate, syncedLabel, weekday, type PlanDay,
@@ -194,7 +195,8 @@ export default function PlanScreen() {
   }
 
   function handleDeleteAssignment(id: string) {
-    confirmDestructive('Delete Assignment', 'Are you sure?', 'Delete', async () => {
+    const { title, message } = deleteConfirmation(assignments.find((a) => a.id === id));
+    confirmDestructive(title, message, 'Delete', async () => {
       await deleteAssignment(id);
       setAssignments((prev) => prev.filter((a) => a.id !== id));
       setDetailId(null);

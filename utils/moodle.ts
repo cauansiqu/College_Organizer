@@ -5,7 +5,11 @@
 // A link works like a password for reading someone's calendar, so nothing here
 // puts it in a message, and it must never be logged.
 import type { CalendarConnection } from "../types";
+import { semesterTerm } from "../supabase/functions/sync-moodle/terms.ts";
 import { syncedLabel } from "./plan.ts";
+
+// Shared with the sync function, so both agree on which semester a link is for
+export { semesterProblem, semesterTerm, termLabel } from "../supabase/functions/sync-moodle/terms.ts";
 
 const SITE = "https://classes.cs.siue.edu";
 const MAX_LENGTH = 2000;
@@ -63,20 +67,6 @@ export function parseMoodleLink(input: string): MoodleLinkResult {
     };
 }
 
-// --- Terms ---
-
-// "fall-2026" -> "Fall 2026"
-export function termLabel(term: string): string {
-    const [season, year] = term.split("-");
-    return `${capitalize(season)} ${year}`;
-}
-
-// "Fall 2026" -> "fall-2026". null for custom names like "Senior year".
-export function semesterTerm(name: string): string | null {
-    const match = /^(spring|summer|fall)\s+(20\d{2})$/i.exec(name.trim());
-    return match ? `${match[1].toLowerCase()}-${match[2]}` : null;
-}
-
 // Moodle's page for a semester. The plain address opens whichever term SIUE
 // picked, which can still be the last one, so link to the term when we know it.
 export function moodleSite(semesterName: string): string {
@@ -109,6 +99,13 @@ export function foundLabel(
     if (c.lastItemCount == null || c.lastCourseCount == null) return "Nothing yet";
     const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
     return `${plural(c.lastItemCount, "deadline")} in ${plural(c.lastCourseCount, "course")}`;
+}
+
+// "You can sync again in 2 minutes."
+export function syncWaitText(seconds: number): string {
+    if (seconds <= 15) return "You can sync again in a few seconds.";
+    const minutes = Math.ceil(seconds / 60);
+    return `You can sync again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
 }
 
 function capitalize(text: string): string {

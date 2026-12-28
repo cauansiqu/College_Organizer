@@ -8,6 +8,21 @@ export function isSynced(a: Pick<Assignment, 'source'>): boolean {
   return !!a.source && a.source !== 'manual';
 }
 
+// The question to ask before deleting an assignment. The Moodle sync remembers
+// deleted items (see remember_dismissed_item in supabase/migrations), so those
+// get told it's for good.
+export function deleteConfirmation(
+  a: Pick<Assignment, 'title' | 'source'> | undefined,
+): { title: string; message: string } {
+  if (a?.source === 'moodle') {
+    return {
+      title: `Delete "${a.title}"?`,
+      message: "This came from Moodle. Once deleted, it won't be added back by the next sync.",
+    };
+  }
+  return { title: 'Delete Assignment', message: 'Are you sure?' };
+}
+
 // Small note shown on synced assignments, e.g. "Synced from Moodle".
 // Returns null for manual assignments so callers can render it conditionally.
 export function syncLabel(a: Pick<Assignment, 'source'>): string | null {

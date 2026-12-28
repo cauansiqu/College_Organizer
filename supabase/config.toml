@@ -1,0 +1,5 @@
+# Settings for the Supabase CLI. The dashboard settings aren't in here.
+
+[functions.sync-moodle]
+# The cron job has no user token, so the function checks every call itself
+verify_jwt = false
