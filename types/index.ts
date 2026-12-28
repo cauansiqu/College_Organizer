@@ -118,3 +118,15 @@ export type PlannerMeta = {
     slingSyncedAt: string | null;
     planMadeAt: string | null;
 }
+
+// A connected calendar's status. No entry means not connected. The link itself
+// is never here: the server saves it but doesn't give it back.
+export type CalendarConnection = {
+    provider: "moodle" | "blackboard";
+    term: string | null;            // Moodle's site path, e.g. "fall-2026"
+    lastStatus: "never" | "ok" | "error";
+    lastSyncedAt: string | null;    // ISO timestamp
+    lastError: string | null;       // Short text that's safe to show
+    lastItemCount: number | null;
+    lastCourseCount: number | null;
+}

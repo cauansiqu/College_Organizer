@@ -64,11 +64,14 @@ app/                       Every screen (Expo Router: folder names = routes)
   _layout.tsx              Root layout — tracks the Supabase session and gates
                            (tabs)/course/settings vs (auth) with Stack.Protected
   settings.tsx             Settings screen (gear in every tab's header):
-                           account/demo card, semester section, preferences
+                           account/demo card, semester section, connected
+                           calendars, preferences
                            (appearance, week start, default cutoffs, show work
                            shifts), export, planner sync status, about links,
                            version, sign out / leave demo, delete account
   export.tsx               Export assignments as CSV or .ics (from Settings)
+  connect-moodle.tsx       Connect, replace or disconnect the Moodle calendar link
+                           (from Settings; not for demo users)
   profile.tsx              Profile screen (from the Settings account card; not
                            for demo users): photo, name/school/major/graduation,
                            email, change password
@@ -147,6 +150,9 @@ utils/export.test.ts       Unit tests for export.ts
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
 utils/email.ts             isSiueEmail() and the SIUE-only message
 utils/email.test.ts        Unit tests for email.ts
+utils/moodle.ts            parseMoodleLink() (same rules as the SQL), term names and
+                           connection status text
+utils/moodle.test.ts       Unit tests for moodle.ts
 utils/profile.ts           initials(), profileSummary(), graduation term helpers
 utils/profile.test.ts      Unit tests for profile.ts
 lib/notifications.ts       Due-date reminder scheduling via expo-notifications
@@ -386,6 +392,30 @@ reminders and signs out with `scope: 'local'`.
 **Privacy page.** `app/privacy.tsx` says what is stored and who can see it.
 Update it when the app starts storing or sharing anything new.
 
+**Connected calendars.** Students can save their Moodle calendar link
+(`app/connect-moodle.tsx`). Nothing fetches it yet: the sync job is the next step.
+- **A link works like a password for reading someone's calendar. Never return
+  it to the app, log it, or put it in an error message, a route or a test.**
+  Tests use made-up links.
+- Links live in `private.calendar_links`. The API doesn't expose the `private`
+  schema and no API role (not even `service_role`) can use it. Never add it to
+  "Exposed schemas" in the dashboard.
+- The app only uses three RPCs, which refuse demo users: `set_moodle_link`,
+  `disconnect_calendar` and `get_calendar_connections` (status only, no link).
+- `parseMoodleLink()` in `utils/moodle.ts` mirrors the checks in
+  `set_moodle_link`. Change both.
+- The table uses enum types and a length limit instead of `CHECK` rules, because
+  a failed `CHECK` or `NOT NULL` prints the whole row, link included, in the
+  Postgres logs. Don't add `CHECK` rules to it.
+- Each semester has its own Moodle site (`/fall-2026/`, `/spring-2027/`), so a
+  link only covers one semester. A Moodle password change also breaks it.
+- **For the sync job:** add one narrow function that reads the links. Save a
+  result only if `updated_at` is still what it was when the link was read, or a
+  replaced link gets the old link's result. `last_error` is shown to the user.
+  The owner's account already has `moodle` rows from the outside planner sync, so
+  reuse its `external_id` format or skip those rows. Then remove the line marked
+  TEMPORARY in `app/connect-moodle.tsx`.
+
 **Semesters.** Every course belongs to a semester and each user has at most
 one current one (enforced by a partial unique index).
 - `getCourses()`, `getAssignments()`, `getCategories()` and `getPlanTasks()`
@@ -572,6 +602,22 @@ create table profiles (         -- one row per user, created on first save
   updated_at timestamptz default now()
 );
 
+-- Calendar links. In the `private` schema: the API can't reach it.
+create table private.calendar_links (   -- one row per user per provider
+  user_id uuid not null references auth.users(id) on delete cascade,
+  provider private.calendar_provider not null,  -- moodle|blackboard
+  url text not null,            -- SECRET: never return or log it
+  term text,                    -- e.g. 'fall-2026'
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),  -- when the link was last set
+  last_synced_at timestamptz,
+  last_status private.sync_status not null default 'never',  -- never|ok|error
+  last_error varchar(200),
+  last_item_count int,
+  last_course_count int,
+  primary key (user_id, provider)
+);
+
 -- Storage bucket 'avatars': PRIVATE, 2 MB limit, image/jpeg|png|webp.
 -- Policies on storage.objects: only when (storage.foldername(name))[1] = auth.uid()::text.
 ```
@@ -585,8 +631,9 @@ a category has no meaning without its course.
 still has courses. It isn't `restrict` because that could also block deleting
 a user, which cascades to both tables.
 
-RLS is enabled on all nine tables, with `select`/`insert`/`update`/`delete`
-policies scoping every row to `auth.uid() = user_id`.
+RLS is enabled on all nine `public` tables, with `select`/`insert`/`update`/`delete`
+policies scoping every row to `auth.uid() = user_id`. `private.calendar_links` has
+RLS on with no policies on purpose, so the advisor's notice about it is expected.
 
 `profiles` and the `avatars` bucket differ on purpose:
 - **Demo (anonymous) users can read but never write.** Every profiles
@@ -608,4 +655,5 @@ policies scoping every row to `auth.uid() = user_id`.
 
 ## What's next
 
+- The Moodle sync job, then Blackboard links
 - A standalone mobile build (EAS) so the app runs without the dev server

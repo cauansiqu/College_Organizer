@@ -4,7 +4,7 @@ import { semesterNameForDate } from "../utils/semesters";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import {
     Course, Assignment, Category, PlanTask, WorkShift, PlannerChange, PlannerMeta,
-    Profile, ProfileFields, Semester, SemesterFields,
+    Profile, ProfileFields, Semester, SemesterFields, CalendarConnection,
 } from "../types";
 
 // The DB uses snake_case columns; the app's types use camelCase. These
@@ -870,6 +870,54 @@ export async function getAvatarUrl(path: string): Promise<string | null> {
         return null;
     }
     return data.signedUrl;
+}
+
+// --- CONNECTED CALENDARS ---
+// Links are saved in a private table the app can't read, so everything goes
+// through these three server functions. A link works like a password: never log
+// one or add it to what these return.
+// They throw real Errors because Supabase's error is a plain object, which
+// screens would show as "[object Object]".
+
+type CalendarConnectionRow = {
+    provider: CalendarConnection["provider"];
+    term: string | null;
+    last_status: CalendarConnection["lastStatus"];
+    last_synced_at: string | null;
+    last_error: string | null;
+    last_item_count: number | null;
+    last_course_count: number | null;
+};
+
+// The user's connected calendars and how their last sync went
+export async function getCalendarConnections(): Promise<CalendarConnection[]> {
+    // The server refuses demo visitors with an error, so don't ask
+    const { data: auth } = await supabase.auth.getSession();
+    if (auth.session?.user.is_anonymous) return [];
+
+    const { data, error } = await supabase.rpc("get_calendar_connections");
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as CalendarConnectionRow[]).map((row) => ({
+        provider: row.provider,
+        term: row.term,
+        lastStatus: row.last_status,
+        lastSyncedAt: row.last_synced_at,
+        lastError: row.last_error,
+        lastItemCount: row.last_item_count,
+        lastCourseCount: row.last_course_count,
+    }));
+}
+
+// Saves or replaces the Moodle link. Pass the url from parseMoodleLink().
+export async function setMoodleLink(url: string): Promise<void> {
+    const { error } = await supabase.rpc("set_moodle_link", { p_url: url });
+    if (error) throw new Error(error.message);
+}
+
+// Deletes the link. Assignments that were already synced stay.
+export async function disconnectCalendar(provider: CalendarConnection["provider"]): Promise<void> {
+    const { error } = await supabase.rpc("disconnect_calendar", { p_provider: provider });
+    if (error) throw new Error(error.message);
 }
 
 // --- ACCOUNT ---
