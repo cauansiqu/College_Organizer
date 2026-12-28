@@ -9,21 +9,25 @@ import type { Session } from '@supabase/supabase-js';
 import { fonts, type ThemeColors } from '../constants/theme';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { supabase } from '../lib/supabase';
+import { usePreferences } from '../lib/preferences';
 import { useShowWorkShifts } from '../lib/showWorkShifts';
 import { consumeSignupRequest, requestSignup } from '../lib/authIntent';
 import { notify } from '../utils/alerts';
 import {
-  ensureCurrentSemester, getAvatarUrl, getCourses, getProfile, updateSemester,
+  ensureCurrentSemester, getAvatarUrl, getCourses, getPlannerMeta, getProfile, updateSemester,
 } from '../storage/storage';
 import { initials, profileSummary } from '../utils/profile';
 import { formatDateRange } from '../utils/dates';
+import { CLASSES_MAX_HOURS, SHIFTS_MAX_HOURS, syncStatus } from '../utils/plan';
+import { cutoffsLabel, type WeekStart } from '../utils/preferences';
+import GradeThresholdsModal from '../components/GradeThresholdsModal';
+import SegmentedControl from '../components/SegmentedControl';
 import SemesterEditSheet from '../components/SemesterEditSheet';
 import type { Profile, Semester, SemesterFields } from '../types';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-// TODO: replace with the real feedback address before shipping
-const FEEDBACK_EMAIL = 'you@example.com';
+const FEEDBACK_EMAIL = 'college.organizer.app@gmail.com';
 const FEEDBACK_SUBJECT = 'College Organizer feedback';
 const SOURCE_URL = 'https://github.com/cauansiqu/College_Organizer';
 
@@ -32,6 +36,13 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string }[] = [
   { mode: 'light', label: 'Light' },
   { mode: 'dark', label: 'Dark' },
 ];
+
+const WEEK_START_OPTIONS: { value: WeekStart; label: string }[] = [
+  { value: 'sun', label: 'Sun' },
+  { value: 'mon', label: 'Mon' },
+];
+
+type SyncStatus = ReturnType<typeof syncStatus>;
 
 // app.json "version" via expo-constants; a dash if it's ever missing.
 const APP_VERSION = Constants.expoConfig?.version ?? '—';
@@ -47,6 +58,14 @@ export default function SettingsScreen() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
   }, []);
+
+  const { weekStart, setWeekStart, defaultCutoffs, setDefaultCutoffs } = usePreferences();
+  const [cutoffsOpen, setCutoffsOpen] = useState(false);
+  // Memoized because the popup refills its boxes whenever this object changes
+  const cutoffsOwner = useMemo(
+    () => ({ name: 'Default for new courses', ...defaultCutoffs }),
+    [defaultCutoffs],
+  );
 
   const [appearanceOpen, setAppearanceOpen] = useState(false);
 
@@ -96,6 +115,30 @@ export default function SettingsScreen() {
           setCourseCount(courses.length);
         } catch (e) {
           console.warn('Could not load semester:', e);
+        }
+      })();
+      return () => { active = false; };
+    }, []),
+  );
+
+  // How fresh the planner's data is. null hides the section: accounts that
+  // don't use the planner have no planner_meta row.
+  const [sync, setSync] = useState<{ classes: SyncStatus; shifts: SyncStatus } | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        try {
+          const meta = await getPlannerMeta();
+          if (!active) return;
+          const now = new Date();
+          setSync(meta && {
+            classes: syncStatus(meta.courseworkSyncedAt, now, CLASSES_MAX_HOURS),
+            shifts: syncStatus(meta.slingSyncedAt, now, SHIFTS_MAX_HOURS),
+          });
+        } catch (e) {
+          console.warn('Could not load planner sync times:', e);
         }
       })();
       return () => { active = false; };
@@ -263,6 +306,33 @@ export default function SettingsScreen() {
           ))}
         <Divider styles={styles} />
         <Row
+          icon="calendar"
+          iconBg={colors.primary}
+          label="Week starts on"
+          styles={styles}
+          colors={colors}
+          right={
+            <SegmentedControl
+              label="Week starts on"
+              options={WEEK_START_OPTIONS}
+              value={weekStart}
+              onChange={setWeekStart}
+            />
+          }
+        />
+        <Divider styles={styles} />
+        <Row
+          icon="ribbon"
+          iconBg={colors.muted}
+          label="Default grade cutoffs"
+          sublabel={cutoffsLabel(defaultCutoffs)}
+          styles={styles}
+          colors={colors}
+          onPress={() => setCutoffsOpen(true)}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+        <Divider styles={styles} />
+        <Row
           icon="briefcase"
           iconBg={colors.amber}
           label="Show work shifts"
@@ -284,6 +354,53 @@ export default function SettingsScreen() {
           }
         />
       </Section>
+
+      <GradeThresholdsModal
+        visible={cutoffsOpen}
+        course={cutoffsOwner}
+        forDefaults
+        onCancel={() => setCutoffsOpen(false)}
+        onSave={cutoffs => {
+          setDefaultCutoffs(cutoffs);
+          setCutoffsOpen(false);
+        }}
+      />
+
+      {/* --- Data --- */}
+      <Section label="Data" styles={styles}>
+        <Row
+          icon="download"
+          iconBg={colors.primary}
+          label="Export assignments"
+          styles={styles}
+          colors={colors}
+          onPress={() => router.push('/export')}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+      </Section>
+
+      {/* --- Planner sync --- */}
+      {sync && (
+        <Section label="Planner sync" styles={styles}>
+          <Row
+            icon="book"
+            iconBg={colors.primary}
+            label="Classes"
+            styles={styles}
+            colors={colors}
+            right={<SyncValue status={sync.classes} styles={styles} />}
+          />
+          <Divider styles={styles} />
+          <Row
+            icon="briefcase"
+            iconBg={colors.amber}
+            label="Work shifts"
+            styles={styles}
+            colors={colors}
+            right={<SyncValue status={sync.shifts} styles={styles} />}
+          />
+        </Section>
+      )}
 
       {/* --- About --- */}
       <Section label="About" styles={styles}>
@@ -395,6 +512,15 @@ function Row({
   );
 }
 
+// A sync time, in amber with a hint once it's overdue
+function SyncValue({ status, styles }: { status: SyncStatus; styles: Styles }) {
+  return (
+    <Text style={[styles.value, status.late && styles.valueLate]}>
+      {status.label}{status.late ? ' · check the planner' : ''}
+    </Text>
+  );
+}
+
 function Divider({ styles }: { styles: Styles }) {
   return <View style={styles.divider} />;
 }
@@ -426,6 +552,7 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   labelBlock: { flex: 1, gap: 2 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   value: { fontSize: 14, color: colors.muted },
+  valueLate: { color: colors.warning },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 42 },
   pressed: { opacity: 0.7 },
 

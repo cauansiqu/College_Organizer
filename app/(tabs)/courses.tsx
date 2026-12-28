@@ -5,6 +5,7 @@ import { getCourses, saveCourse, deleteCourse } from '../../storage/storage';
 import { Course } from '../../types';
 import { fonts, tintColor, courseColors, type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
+import { usePreferences } from '../../lib/preferences';
 import { notify, confirmDestructive } from '../../utils/alerts';
 import { MAX_CREDITS, MIN_CREDITS, parseCredits } from '../../utils/semesters';
 
@@ -13,6 +14,7 @@ const COLORS = courseColors;
 export default function CoursesScreen() {
   const { colors, scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { defaultCutoffs } = usePreferences();
   const router = useRouter();
   const [courses, setCourses] = useState<Course[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
@@ -61,12 +63,9 @@ export default function CoursesScreen() {
       color: selectedColor,
       credits: parsedCredits,
       officialGrade: null,
-      // Matches the DB column defaults — saveCourse() doesn't send these on
-      // insert, so Postgres fills them in; kept here just to satisfy the type.
-      gradeAMin: 90,
-      gradeBMin: 80,
-      gradeCMin: 70,
-      gradeDMin: 60,
+      // The user's defaults from Settings. Copied onto the course, so changing
+      // the defaults later doesn't affect it.
+      ...defaultCutoffs,
     };
     const created = await saveCourse(newCourse);
     setCourses(prev => [...prev, created]);

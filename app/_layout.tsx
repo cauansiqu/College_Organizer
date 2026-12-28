@@ -13,6 +13,7 @@ import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { supabase } from '../lib/supabase';
 import { cancelAllReminders, setupNotifications, scheduleAssignmentReminders } from '../lib/notifications';
 import { seedDemoData } from '../lib/demo';
+import { PreferencesProvider } from '../lib/preferences';
 import { ShowWorkShiftsProvider } from '../lib/showWorkShifts';
 import { getAssignments, getCourses } from '../storage/storage';
 import { notify } from '../utils/alerts';
@@ -108,8 +109,12 @@ function RootNavigator() {
   // avoids two pointless Supabase queries on every web page load. Also waits
   // while demo data is being seeded; it re-runs once seeding updates the
   // session, which is how the bulk-inserted demo assignments get reminders.
+  // Depends on the user id, not the session object: saving a preference (and
+  // every token refresh) makes a new session object, and that shouldn't
+  // cancel and reschedule every reminder.
+  const userId = session?.user.id;
   useEffect(() => {
-    if (!session || needsDemoSeed || Platform.OS === 'web') return;
+    if (!userId || needsDemoSeed || Platform.OS === 'web') return;
     (async () => {
       try {
         await setupNotifications();
@@ -159,7 +164,7 @@ function RootNavigator() {
         console.warn('Reminder backfill skipped:', e);
       }
     })();
-  }, [session, needsDemoSeed]);
+  }, [userId, needsDemoSeed]);
 
   // Also wait for the saved theme choice, so a saved "Dark" never flashes
   // light, and for demo seeding, so the tabs never mount on an empty account.
@@ -173,6 +178,8 @@ function RootNavigator() {
 
   return (
     <NavigationThemeProvider value={navTheme}>
+      {/* Inside the seeding check above, so it can't save during demo setup */}
+      <PreferencesProvider user={session?.user ?? null}>
       {/* Signed in: the navy header (both themes) sits under the status bar,
           so icons are always light. Signed out: the auth screen's background
           follows the theme, so the icons do too. */}
@@ -229,6 +236,16 @@ function RootNavigator() {
               headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
             }}
           />
+          {/* Opened from the Data section in Settings */}
+          <Stack.Screen
+            name="export"
+            options={{
+              title: 'Export Assignments',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
           <Stack.Screen
             name="semester/[id]"
             options={{
@@ -245,6 +262,7 @@ function RootNavigator() {
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
+      </PreferencesProvider>
       {Platform.OS === 'web' && <SpeedInsights />}
     </NavigationThemeProvider>
   );

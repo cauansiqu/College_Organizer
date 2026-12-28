@@ -6,9 +6,12 @@ import { fonts, fadeColor, type ThemeColors } from '../constants/theme';
 import { useTheme } from '../context/ThemeContext';
 import { toLocalISODate } from '../utils/dates';
 import { groupByDay, localDayOf, shortShiftHours } from '../utils/plan';
+import { leadingBlankDays, weekdayOrder } from '../utils/preferences';
+import { usePreferences } from '../lib/preferences';
 
 const MAX_CHIPS = 3; // per month-grid day; assignments + shifts share this limit
 
+// Indexed by Date.getDay(), so always Sunday first; weekdayOrder() sorts them
 const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
@@ -28,6 +31,7 @@ export default function CalendarMonth({
 }: Props) {
   const { colors, scheme } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { weekStart } = usePreferences();
   const { width } = useWindowDimensions();
   const isNarrow = width < 700; // below this, a 7-col month grid gets too cramped
 
@@ -114,11 +118,11 @@ export default function CalendarMonth({
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const firstOfMonth = new Date(year, month, 1);
-  const startWeekday = firstOfMonth.getDay();
+  const blankDays = leadingBlankDays(firstOfMonth, weekStart);
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
   const cells: (Date | null)[] = [];
-  for (let i = 0; i < startWeekday; i++) cells.push(null);
+  for (let i = 0; i < blankDays; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
 
   const todayKey = toLocalISODate(new Date());
@@ -138,8 +142,8 @@ export default function CalendarMonth({
       </View>
 
       <View style={styles.weekdayRow}>
-        {WEEKDAY_LABELS.map((w, i) => (
-          <Text key={i} style={styles.weekdayLabel}>{w}</Text>
+        {weekdayOrder(weekStart).map(day => (
+          <Text key={day} style={styles.weekdayLabel}>{WEEKDAY_LABELS[day]}</Text>
         ))}
       </View>
 
