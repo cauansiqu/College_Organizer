@@ -353,6 +353,41 @@ export async function getSemesterData(semesterId: string): Promise<SemesterData>
     return { courses, assignments, categories };
 }
 
+// Every semester's courses and assignments, plus assignments with no course,
+// for the "All semesters" export. One query per table, not per semester.
+export async function getAllSemestersData(): Promise<{
+    semesters: Semester[];
+    courses: Course[];
+    assignments: Assignment[];
+}> {
+    const userId = await currentUserId();
+    const [semesters, courses, assignments] = await Promise.all([
+        getSemesters(),
+        supabase.from("courses").select("*").eq("user_id", userId),
+        fetchEveryAssignment(userId),
+    ]);
+    if (courses.error) throw courses.error;
+    return { semesters, courses: courses.data.map(courseFromRow), assignments };
+}
+
+// Supabase returns at most 1,000 rows per request and doesn't say when it
+// left some out, so this keeps asking until it has the full count.
+async function fetchEveryAssignment(userId: string): Promise<Assignment[]> {
+    const rows: AssignmentRow[] = [];
+    while (true) {
+        const { data, error, count } = await supabase
+            .from("assignments")
+            .select("*", { count: "exact" })
+            .eq("user_id", userId)
+            .order("id") // a fixed order, so pages can't overlap or skip rows
+            .range(rows.length, rows.length + 999);
+        if (error) throw error;
+        rows.push(...data);
+        // The empty check stops the loop if rows are deleted meanwhile
+        if (data.length === 0 || rows.length >= (count ?? 0)) return rows.map(assignmentFromRow);
+    }
+}
+
 // The fetch* helpers load ONE semester's rows. Assignments and categories
 // have no semester of their own, so they're matched through their course:
 // `courses!inner` drops rows whose course isn't in the semester.
@@ -411,6 +446,10 @@ export async function saveCourse(course: Course): Promise<Course> {
             professor: course.professor,
             color: course.color,
             credits: course.credits,
+            grade_a_min: course.gradeAMin,
+            grade_b_min: course.gradeBMin,
+            grade_c_min: course.gradeCMin,
+            grade_d_min: course.gradeDMin,
             semester_id: semester.id,
             user_id: userId,
         })

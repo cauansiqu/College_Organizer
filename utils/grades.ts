@@ -18,6 +18,19 @@ export function thresholdsFromCourse(course: Course): GradeThresholds {
     };
 }
 
+// What's wrong with a set of cutoffs, or null if they're usable. Shared by the
+// grade scale popup and the saved default cutoffs.
+export function thresholdsProblem(t: GradeThresholds): string | null {
+    const values = [t.gradeAMin, t.gradeBMin, t.gradeCMin, t.gradeDMin];
+    if (!values.every((n) => Number.isFinite(n) && n >= 0 && n <= 100)) {
+        return "Each cutoff must be a number between 0 and 100.";
+    }
+    if (values.some((n, i) => i > 0 && n > values[i - 1])) {
+        return "Each cutoff must be greater than or equal to the next.";
+    }
+    return null;
+}
+
 // null when the assignment isn't gradeable yet (missing a value, or a
 // possible-points total that isn't a usable positive number).
 export function getAssignmentPercentage(

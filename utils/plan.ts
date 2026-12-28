@@ -1,4 +1,5 @@
-import { parseLocalDate, toLocalISODate } from './dates';
+// The ".ts" lets Node's test runner load this file (bundlers accept it too)
+import { parseLocalDate, toLocalISODate } from './dates.ts';
 import type { Assignment, PlanTask, WorkShift } from '../types';
 
 // Everything shown for one calendar day (agenda card, board column, weekend)
@@ -120,6 +121,35 @@ export function syncedLabel(isoTimestamp: string | null | undefined): string {
   return day === toLocalISODate(new Date())
     ? `synced ${time}`
     : `synced ${monthDay(day)}, ${time}`;
+}
+
+// How old a sync can get before Settings warns about it
+export const CLASSES_MAX_HOURS = 26;     // runs daily; 2 spare hours for a late run
+export const SHIFTS_MAX_HOURS = 8 * 24;  // runs weekly; 1 spare day
+
+// "Today 5:53 PM", "Yesterday 8:53 AM", "Mon 8:53 AM", then "Dec 3" (plus the
+// year if it isn't this one). `late` once it's more than maxHours old.
+export function syncStatus(
+  lastIso: string | null | undefined, now: Date, maxHours: number,
+): { label: string; late: boolean } {
+  if (!lastIso) return { label: 'Never', late: false };
+
+  const late = now.getTime() - new Date(lastIso).getTime() > maxHours * 60 * 60 * 1000;
+  const day = localDayOf(lastIso);
+  const today = toLocalISODate(now);
+
+  let label: string;
+  if (day === today) label = `Today ${clockTime(lastIso)}`;
+  else if (day === addDays(today, -1)) label = `Yesterday ${clockTime(lastIso)}`;
+  // Stops at 6 days: 7 days ago has the same weekday name as today
+  else if (day < today && day >= addDays(today, -6)) {
+    const name = parseLocalDate(day).toLocaleDateString('en-US', { weekday: 'short' });
+    label = `${name} ${clockTime(lastIso)}`;
+  } else {
+    const year = day.slice(0, 4);
+    label = year === today.slice(0, 4) ? monthDay(day) : `${monthDay(day)}, ${year}`;
+  }
+  return { label, late };
 }
 
 // "" (not rolled), "↻ rolled over", "↻ rolled over 2×"

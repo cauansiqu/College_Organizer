@@ -11,7 +11,7 @@ import {
     meetsCutoff,
     parseScore,
     summarizeCourse,
-    summarizeGrades,
+    summarizeGrades, thresholdsProblem,
 } from "./grades.ts";
 
 const THRESHOLDS = { gradeAMin: 90, gradeBMin: 80, gradeCMin: 70, gradeDMin: 60 };
@@ -243,5 +243,21 @@ describe("calculatedLetter", () => {
         const categories = [makeCategory("hw", 20), makeCategory("exam", 80)];
         assert.equal(calculatedLetter(course, work, categories), "C"); // 76%
         assert.equal(calculatedLetter({ ...course, gradeBMin: 75 }, work, categories), "B");
+    });
+});
+
+describe("thresholdsProblem", () => {
+    test("accepts the defaults, equal cutoffs, and the 0 and 100 limits", () => {
+        assert.equal(thresholdsProblem(THRESHOLDS), null);
+        assert.equal(thresholdsProblem({ gradeAMin: 100, gradeBMin: 80, gradeCMin: 80, gradeDMin: 0 }), null);
+    });
+    test("rejects values that aren't numbers from 0 to 100", () => {
+        for (const bad of [NaN, Infinity, 101]) {
+            assert.match(thresholdsProblem({ ...THRESHOLDS, gradeAMin: bad }) ?? "", /between 0 and 100/);
+        }
+        assert.match(thresholdsProblem({ ...THRESHOLDS, gradeDMin: -1 }) ?? "", /between 0 and 100/);
+    });
+    test("rejects cutoffs out of order", () => {
+        assert.match(thresholdsProblem({ ...THRESHOLDS, gradeCMin: 85 }) ?? "", /greater than or equal/);
     });
 });

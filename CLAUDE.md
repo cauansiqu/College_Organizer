@@ -33,6 +33,8 @@ runs on iOS, Android, and in a browser.
 | Framework | Expo SDK 58 (React Native) + Expo Router (file-based routing) |
 | Language | TypeScript (strict mode on) |
 | Local storage | AsyncStorage (Supabase auth session, theme choice, and the "Show work shifts" toggle — all app data lives in Supabase) |
+| Account preferences | Supabase auth `user_metadata` (week start, default grade cutoffs) — see "Account preferences" below |
+| File export | `expo-file-system` + `expo-sharing` on phones, a normal download on web |
 | Backend | Supabase Postgres — courses/assignments/categories, the planner tables (plan_tasks/work_shifts/planner_changes/planner_meta), semesters and profiles, scoped per user via RLS; Supabase Storage (private `avatars` bucket) for profile photos |
 | Notifications | `expo-notifications` — local (on-device) scheduled reminders only, mobile only (iOS/Android); no push server |
 | Web hosting | Vercel — live at college-organizer-virid.vercel.app (env vars and build config are set in Vercel's dashboard, not in this repo) |
@@ -62,8 +64,11 @@ app/                       Every screen (Expo Router: folder names = routes)
   _layout.tsx              Root layout — tracks the Supabase session and gates
                            (tabs)/course/settings vs (auth) with Stack.Protected
   settings.tsx             Settings screen (gear in every tab's header):
-                           account/demo card, semester section, appearance, show work shifts,
-                           about links, version, sign out / leave demo
+                           account/demo card, semester section, preferences
+                           (appearance, week start, default cutoffs, show work
+                           shifts), export, planner sync status, about links,
+                           version, sign out / leave demo
+  export.tsx               Export assignments as CSV or .ics (from Settings)
   profile.tsx              Profile screen (from the Settings account card; not
                            for demo users): photo, name/school/major/graduation,
                            email, change password
@@ -99,7 +104,9 @@ components/
   AssignmentDetailModal.tsx  Single-assignment detail popup (opened from the
                            calendar or day list) — mark complete, edit, delete
   GradeThresholdsModal.tsx  Edit a course's letter-grade cutoffs and manage
-                           its weighted grade categories (add/edit/delete)
+                           its weighted grade categories (add/edit/delete).
+                           `forDefaults` = the Settings default-cutoffs popup
+  SegmentedControl.tsx     Pick-one control (Sun | Mon, export format and scope)
   SemesterEditSheet.tsx    Edit a semester's name and optional dates
   PastAssignmentRow.tsx    An assignment in a past semester (score inputs only)
   PlanDayCard.tsx          One day's card in the Plan agenda (due items, plan
@@ -124,7 +131,14 @@ utils/grades.ts            Grade math — percentage/letter-grade calculation,
 utils/grades.test.ts       Unit tests for grades.ts (Node's built-in test runner)
 utils/semesters.ts         Semester names, credit-weighted GPA, form validation
 utils/semesters.test.ts    Unit tests for semesters.ts
-utils/plan.ts              Date and label helpers for the Plan tab
+utils/plan.ts              Date and label helpers for the Plan tab, plus
+                           syncStatus() for Settings' planner sync rows
+utils/plan.test.ts         Unit tests for syncStatus()
+utils/preferences.ts       Reads/validates account preferences; weekday order and
+                           blank cells for the month grid
+utils/preferences.test.ts  Unit tests for preferences.ts
+utils/export.ts            toCsv() / toIcs() / buildExportRows() — pure builders
+utils/export.test.ts       Unit tests for export.ts
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
 utils/profile.ts           initials(), profileSummary(), graduation term helpers
 utils/profile.test.ts      Unit tests for profile.ts
@@ -135,6 +149,9 @@ lib/demo.ts                seedDemoData() — sample courses, assignments, plan
                            demo" (see "Demo mode" below)
 lib/showWorkShifts.tsx     Per-device "Show work shifts" context provider —
                            changed in Settings, read by the Assignments calendar
+lib/preferences.tsx        PreferencesProvider / usePreferences() — loads and
+                           saves the user_metadata preferences
+lib/saveFile.ts            saveTextFile() — download on web, share sheet on phones
 lib/authIntent.ts          One-shot flag so Settings' "Create an account" (demo)
                            opens the auth screen in sign-up mode
 
@@ -276,6 +293,17 @@ That file is generated and gitignored, and only `npx expo start` rewrites it
 server has run once. Start it, wait for it to boot, then stop it. CI has no
 copy of the file, so it never sees this error. Don't "fix" it with a cast.
 
+### 15. Imports inside `utils/` that a test loads need the `.ts` extension
+Node's test runner loads the files directly and can't guess extensions, so a
+util that imports a *value* from another util must write `'./dates.ts'`, not
+`'./dates'`. Type-only imports use `import type`, which is erased, so they
+don't need it. Metro and `tsc` accept both forms.
+
+### 16. `expo-sharing` stays out of `plugins` in `app.json`
+`npx expo install expo-sharing` adds it there automatically. That plugin only
+sets up *receiving* shares from other apps, which this app doesn't do.
+`shareAsync()` (sending a file out) works without it.
+
 ---
 
 ## Current state
@@ -315,6 +343,37 @@ one current one (enforced by a partial unique index).
   `setOfficialGrade()`, not `updateAssignment()`, which schedules reminders.
 - GPA uses `official_grade` when set, otherwise the calculated letter. Courses
   with neither are left out.
+
+**Account preferences.** Saved in `user_metadata` with
+`supabase.auth.updateUser({ data })`, so they follow the account between
+devices without a table or migration. Demo users can save them too.
+- `week_start`: `"sun"` (default) or `"mon"`. Only the Assignments month grid
+  uses it. The Plan week board is always Mon–Fri.
+- `default_cutoffs`: `{ a, b, c, d }`, default 90/80/70/60. Copied onto a course
+  when it's created in the app, so existing courses never change. Courses the
+  planner inserts by SQL get the column defaults instead.
+- `demo_seeded` lives there too. `updateUser` merges top-level keys, so saving a
+  preference doesn't touch it. Nested objects are replaced whole, so always
+  send all four cutoffs.
+- Users can edit their own metadata: always read it through `parseWeekStart()` /
+  `parseCutoffs()`, and never use it for permissions.
+- Each save fires `USER_UPDATED` with a new session object. Effects in
+  `app/_layout.tsx` should depend on the user id, not `session`, or every
+  preference tap would reschedule all reminders.
+- Appearance and Show work shifts are per device on purpose (AsyncStorage).
+
+**Export.** `utils/export.ts` builds the text, `lib/saveFile.ts` saves it.
+- CSV starts with a BOM (Excel needs it for accents and emoji), and text cells
+  starting with `= + - @` get an apostrophe so they can't run as formulas.
+- `.ics` events use `<assignment id>@college-organizer` as a stable UID, so
+  calendar apps can match a repeat import. With `due_at` it's the 30 minutes
+  before the due time in UTC; without it, an all-day event.
+- "All semesters" uses `getAllSemestersData()`, which pages through assignments
+  because Supabase returns at most 1,000 rows per request by default.
+
+**Planner sync status.** Settings shows the `planner_meta` sync times and warns
+when classes are more than 26 hours old (`CLASSES_MAX_HOURS`) or shifts more
+than 8 days old (`SHIFTS_MAX_HOURS`). No `planner_meta` row hides the section.
 
 **Semester planner.** The Plan tab shows due items, plan tasks, work shifts
 and recent changes. The app only READS planner data, apart from checking off

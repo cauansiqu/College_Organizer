@@ -2,27 +2,37 @@ import { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput, Modal, useWindowDimensions } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Category, Course } from '../types';
-import { GradeThresholds } from '../utils/grades';
+import { thresholdsProblem, type GradeThresholds } from '../utils/grades';
+import { DEFAULT_CUTOFFS } from '../utils/preferences';
 import { fonts, type ThemeColors } from '../constants/theme';
 import { useTheme } from '../context/ThemeContext';
 import { notify, confirmDestructive } from '../utils/alerts';
 
+type ScaleOwner = Pick<Course, 'name'> & GradeThresholds;
+
+const NO_CATEGORIES: Category[] = [];
+
 type Props = {
   visible: boolean;
-  course: Course | null;
-  categories: Category[]; // pre-filtered to this course by the caller
+  // A Course, or just a name and cutoffs when editing the account's defaults
+  course: ScaleOwner | null;
+  // Editing the default for new courses (Settings): shows a note and a reset
+  // button, and hides categories, which only make sense for a real course.
+  forDefaults?: boolean;
+  categories?: Category[]; // pre-filtered to this course by the caller
   onCancel: () => void;
   onSave: (thresholds: GradeThresholds) => void;
-  onAddCategory: (name: string, weight: number) => void;
-  onUpdateCategory: (category: Category) => void;
-  onDeleteCategory: (id: string) => void;
+  onAddCategory?: (name: string, weight: number) => void;
+  onUpdateCategory?: (category: Category) => void;
+  onDeleteCategory?: (id: string) => void;
 };
 
 // Lets a course use a different grading scale than the 90/80/70/60 default —
 // some professors grade on a curve. Same navy-header popup style as
 // AssignmentDetailModal, but a simple form instead of a detail view.
 export default function GradeThresholdsModal({
-  visible, course, categories, onCancel, onSave, onAddCategory, onUpdateCategory, onDeleteCategory,
+  visible, course, forDefaults = false, categories = NO_CATEGORIES, onCancel, onSave,
+  onAddCategory, onUpdateCategory, onDeleteCategory,
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -34,6 +44,13 @@ export default function GradeThresholdsModal({
   const [cMin, setCMin] = useState('');
   const [dMin, setDMin] = useState('');
 
+  function fillCutoffs(t: GradeThresholds) {
+    setAMin(String(t.gradeAMin));
+    setBMin(String(t.gradeBMin));
+    setCMin(String(t.gradeCMin));
+    setDMin(String(t.gradeDMin));
+  }
+
   // Add/edit form for a single category. `editingCategoryId` is null while
   // adding a new one, or the id of the category being edited.
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -44,14 +61,11 @@ export default function GradeThresholdsModal({
   // React's endorsed alternative to an effect for this — so opening the
   // modal (or switching which course it's editing) resets the form without
   // re-running on every re-render in between.
-  const [seen, setSeen] = useState<{ visible: boolean; course: Course | null }>({ visible, course });
+  const [seen, setSeen] = useState<{ visible: boolean; course: ScaleOwner | null }>({ visible, course });
   if (visible !== seen.visible || course !== seen.course) {
     setSeen({ visible, course });
     if (visible && course) {
-      setAMin(String(course.gradeAMin));
-      setBMin(String(course.gradeBMin));
-      setCMin(String(course.gradeCMin));
-      setDMin(String(course.gradeDMin));
+      fillCutoffs(course);
       setEditingCategoryId(null);
       setCategoryName('');
       setCategoryWeight('');
@@ -78,7 +92,7 @@ export default function GradeThresholdsModal({
       `Assignments in "${category.name}" will become uncategorized, not deleted. Are you sure?`,
       'Delete',
       () => {
-        onDeleteCategory(category.id);
+        onDeleteCategory?.(category.id);
         if (editingCategoryId === category.id) startAddCategory();
       },
     );
@@ -98,30 +112,26 @@ export default function GradeThresholdsModal({
 
     if (editingCategoryId) {
       const existing = categories.find((c) => c.id === editingCategoryId);
-      if (existing) onUpdateCategory({ ...existing, name, weight });
+      if (existing) onUpdateCategory?.({ ...existing, name, weight });
     } else {
-      onAddCategory(name, weight);
+      onAddCategory?.(name, weight);
     }
     startAddCategory();
   }
 
   function handleSave() {
-    const a = parseFloat(aMin);
-    const b = parseFloat(bMin);
-    const c = parseFloat(cMin);
-    const d = parseFloat(dMin);
-
-    const allValid = [a, b, c, d].every((n) => Number.isFinite(n) && n >= 0 && n <= 100);
-    if (!allValid) {
-      notify('Invalid scale', 'Each cutoff must be a number between 0 and 100.');
+    const thresholds: GradeThresholds = {
+      gradeAMin: parseFloat(aMin),
+      gradeBMin: parseFloat(bMin),
+      gradeCMin: parseFloat(cMin),
+      gradeDMin: parseFloat(dMin),
+    };
+    const problem = thresholdsProblem(thresholds);
+    if (problem) {
+      notify('Invalid scale', problem);
       return;
     }
-    if (!(a >= b && b >= c && c >= d)) {
-      notify('Invalid scale', 'Each cutoff must be greater than or equal to the next.');
-      return;
-    }
-
-    onSave({ gradeAMin: a, gradeBMin: b, gradeCMin: c, gradeDMin: d });
+    onSave(thresholds);
   }
 
   return (
@@ -139,10 +149,22 @@ export default function GradeThresholdsModal({
           </View>
 
           <View style={styles.content}>
+            {forDefaults && (
+              <Text style={styles.note}>
+                Used for new courses. Existing courses keep their own.
+              </Text>
+            )}
             <ThresholdField label="A — minimum %" value={aMin} onChangeText={setAMin} />
             <ThresholdField label="B — minimum %" value={bMin} onChangeText={setBMin} />
             <ThresholdField label="C — minimum %" value={cMin} onChangeText={setCMin} />
             <ThresholdField label="D — minimum %" value={dMin} onChangeText={setDMin} />
+
+            {/* Only fills the boxes; Save is still what keeps the change */}
+            {forDefaults && (
+              <TouchableOpacity onPress={() => fillCutoffs(DEFAULT_CUTOFFS)} style={styles.resetBtn}>
+                <Text style={styles.resetText}>Reset to 90 / 80 / 70 / 60</Text>
+              </TouchableOpacity>
+            )}
 
             <View style={styles.modalButtons}>
               <TouchableOpacity onPress={onCancel} style={styles.cancelBtn}>
@@ -153,6 +175,7 @@ export default function GradeThresholdsModal({
               </TouchableOpacity>
             </View>
 
+            {!forDefaults && (<>
             <View style={styles.divider} />
 
             <Text style={styles.sectionTitle}>Categories</Text>
@@ -203,6 +226,7 @@ export default function GradeThresholdsModal({
                 <Text style={styles.saveText}>{editingCategoryId ? 'Update Category' : 'Add Category'}</Text>
               </TouchableOpacity>
             </View>
+            </>)}
           </View>
         </View>
       </View>
@@ -249,6 +273,9 @@ const makeStyles = (colors: ThemeColors) => StyleSheet.create({
   headerSubtitle: { fontSize: 12, color: 'rgba(247,244,236,0.7)', marginTop: 2 },
   closeIcon: { fontSize: 18, color: colors.headerText },
   content: { padding: 24, paddingBottom: 40 },
+  note: { fontSize: 13, color: colors.muted, marginBottom: 16 },
+  resetBtn: { alignSelf: 'flex-start', paddingVertical: 6, marginBottom: 4 },
+  resetText: { fontSize: 14, color: colors.infoText },
   field: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   fieldLabel: { fontSize: 14, color: colors.slate },
   input: {
