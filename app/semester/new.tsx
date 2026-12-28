@@ -6,9 +6,12 @@ import { router } from 'expo-router';
 import DatePickerField from '../../components/DatePickerField';
 import { type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
-import { ensureCurrentSemester, getSemesterData, startNewSemester } from '../../storage/storage';
+import {
+  ensureCurrentSemester, getCalendarConnections, getSemesterData, startNewSemester,
+} from '../../storage/storage';
 import { notify } from '../../utils/alerts';
 import { isAssignmentGraded } from '../../utils/grades';
+import { semesterTerm, termLabel } from '../../utils/moodle';
 import { SEMESTER_NAME_MAX, semesterFormError, suggestNextTermName } from '../../utils/semesters';
 
 type Unscored = { id: string; name: string; count: number };
@@ -24,6 +27,8 @@ export default function NewSemesterScreen() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [saving, setSaving] = useState(false);
+  // Term of the connected Moodle link, e.g. "fall-2026". null = not connected.
+  const [moodleTerm, setMoodleTerm] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -47,6 +52,14 @@ export default function NewSemesterScreen() {
         setLoading(false);
       }
     })();
+  }, []);
+
+  // Separate from the load above: the note is only a reminder, so a failure
+  // here must not get in the way of the form.
+  useEffect(() => {
+    getCalendarConnections()
+      .then(list => setMoodleTerm(list.find(c => c.provider === 'moodle')?.term ?? null))
+      .catch(e => console.warn('Could not load calendar connections:', e));
   }, []);
 
   async function handleStart() {
@@ -103,6 +116,16 @@ export default function NewSemesterScreen() {
             </Text>
           ))}
           <Text style={styles.warningText}>You can still add scores later in Past semesters.</Text>
+        </View>
+      )}
+
+      {/* Each semester has its own Moodle site, so the old link won't follow */}
+      {moodleTerm && semesterTerm(name) !== moodleTerm && (
+        <View style={styles.warning}>
+          <Text style={styles.warningText}>
+            Your Moodle link is for {termLabel(moodleTerm)}. Paste your new semester&apos;s link in
+            Settings → Connected calendars.
+          </Text>
         </View>
       )}
 

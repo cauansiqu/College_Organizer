@@ -15,6 +15,7 @@ const WHAT_GOES = [
   'Courses, assignments and grades',
   'Semesters, including past ones',
   'Your profile and photo',
+  'Your connected calendar links',
   'Your preferences',
 ];
 

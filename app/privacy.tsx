@@ -16,6 +16,7 @@ const SECTIONS: { title: string; points: string[] }[] = [
       'Your email, and your password in scrambled (hashed) form. Nobody can read it, including me.',
       'What you add: courses, assignments, grades, semesters, and your profile and photo if you fill them in.',
       'Your preferences, like which day your week starts on.',
+      'If you connect Moodle, your calendar link, so the app can read your deadlines. Disconnect deletes it.',
       'Basic sign-in records, like the time, IP address and browser, and page speed measurements for the website.',
     ],
   },
@@ -23,7 +24,7 @@ const SECTIONS: { title: string; points: string[] }[] = [
     title: 'What we never ask for',
     points: [
       'Your SIUE password. Make a different one for this app.',
-      "Access to your Moodle or Blackboard account. If we ever ask for a calendar link, it's only to read your deadlines, and it doesn't let us log in as you.",
+      "Your Moodle or Blackboard password. A Moodle calendar link lets the app read the events in your Moodle calendar, including any you added yourself. It can't log in as you.",
     ],
   },
   {

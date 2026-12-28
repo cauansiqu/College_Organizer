@@ -14,16 +14,18 @@ import { useShowWorkShifts } from '../lib/showWorkShifts';
 import { consumeSignupRequest, requestSignup } from '../lib/authIntent';
 import { notify } from '../utils/alerts';
 import {
-  ensureCurrentSemester, getAvatarUrl, getCourses, getPlannerMeta, getProfile, updateSemester,
+  ensureCurrentSemester, getAvatarUrl, getCalendarConnections, getCourses, getPlannerMeta,
+  getProfile, updateSemester,
 } from '../storage/storage';
 import { initials, profileSummary } from '../utils/profile';
 import { formatDateRange } from '../utils/dates';
+import { connectionLabel, termLabel } from '../utils/moodle';
 import { CLASSES_MAX_HOURS, SHIFTS_MAX_HOURS, syncStatus } from '../utils/plan';
 import { cutoffsLabel, type WeekStart } from '../utils/preferences';
 import GradeThresholdsModal from '../components/GradeThresholdsModal';
 import SegmentedControl from '../components/SegmentedControl';
 import SemesterEditSheet from '../components/SemesterEditSheet';
-import type { Profile, Semester, SemesterFields } from '../types';
+import type { CalendarConnection, Profile, Semester, SemesterFields } from '../types';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -43,6 +45,9 @@ const WEEK_START_OPTIONS: { value: WeekStart; label: string }[] = [
 ];
 
 type SyncStatus = ReturnType<typeof syncStatus>;
+
+// undefined while loading, null when not connected
+type MoodleState = CalendarConnection | null | 'failed' | undefined;
 
 // app.json "version" via expo-constants; a dash if it's ever missing.
 const APP_VERSION = Constants.expoConfig?.version ?? '—';
@@ -115,6 +120,25 @@ export default function SettingsScreen() {
           setCourseCount(courses.length);
         } catch (e) {
           console.warn('Could not load semester:', e);
+        }
+      })();
+      return () => { active = false; };
+    }, []),
+  );
+
+  const [moodle, setMoodle] = useState<MoodleState>();
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        try {
+          const connections = await getCalendarConnections();
+          if (active) setMoodle(connections.find(c => c.provider === 'moodle') ?? null);
+        } catch (e) {
+          console.warn('Could not load calendar connections:', e);
+          // Not null: "Not connected" would look like the link is gone
+          if (active) setMoodle('failed');
         }
       })();
       return () => { active = false; };
@@ -267,6 +291,50 @@ export default function SettingsScreen() {
         onCancel={() => setSemesterSheetOpen(false)}
         onSave={handleSaveSemester}
       />
+
+      {/* --- Connected calendars --- */}
+      <Section label="Connected calendars" styles={styles}>
+        {isDemo ? (
+          <Row
+            icon="link"
+            iconBg={colors.primary}
+            label="Create an account to connect your calendars"
+            styles={styles}
+            colors={colors}
+            onPress={handleCreateAccount}
+            right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+          />
+        ) : (
+          <>
+            <Row
+              icon="link"
+              iconBg={colors.primary}
+              label="Moodle (CS)"
+              sublabel={moodle && moodle !== 'failed'
+                ? `Connected${moodle.term ? ` · ${termLabel(moodle.term)}` : ''}`
+                : undefined}
+              styles={styles}
+              colors={colors}
+              onPress={() => router.push('/connect-moodle')}
+              right={
+                <>
+                  <MoodleValue moodle={moodle} styles={styles} />
+                  <Ionicons name="chevron-forward" size={14} color={colors.muted} />
+                </>
+              }
+            />
+            <Divider styles={styles} />
+            <Row
+              icon="link"
+              iconBg={colors.muted}
+              label="Blackboard"
+              styles={styles}
+              colors={colors}
+              right={<Text style={styles.value}>Coming later</Text>}
+            />
+          </>
+        )}
+      </Section>
 
       {/* --- Preferences --- */}
       <Section label="Preferences" styles={styles}>
@@ -545,6 +613,16 @@ function SyncValue({ status, styles }: { status: SyncStatus; styles: Styles }) {
       {status.label}{status.late ? ' · check the planner' : ''}
     </Text>
   );
+}
+
+// Right side of the Moodle row. Nothing while loading, so "Not connected"
+// never flashes for someone who is connected.
+function MoodleValue({ moodle, styles }: { moodle: MoodleState; styles: Styles }) {
+  if (moodle === undefined) return null;
+  if (moodle === null) return <Text style={styles.value}>Not connected</Text>;
+  if (moodle === 'failed') return <Text style={styles.value}>Could not load</Text>;
+  const { label, problem } = connectionLabel(moodle);
+  return <Text style={[styles.value, problem && styles.valueLate]}>{label}</Text>;
 }
 
 function Divider({ styles }: { styles: Styles }) {

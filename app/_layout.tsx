@@ -227,6 +227,16 @@ function RootNavigator() {
               headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
             }}
           />
+          {/* Opened from Connected calendars in Settings (not for demo visitors) */}
+          <Stack.Screen
+            name="connect-moodle"
+            options={{
+              title: 'Connect Moodle',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
           {/* Opened from the Semester section in Settings */}
           <Stack.Screen
             name="semester/new"
