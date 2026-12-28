@@ -16,3 +16,17 @@ export function consumeSignupRequest(): boolean {
   signupRequested = false;
   return requested;
 }
+
+// Same hand-off for account deletion: lets the auth screen say "Your account
+// was deleted." after the sign-out swaps screens.
+let accountDeleted = false;
+
+export function announceAccountDeleted(): void {
+  accountDeleted = true;
+}
+
+export function consumeAccountDeleted(): boolean {
+  const deleted = accountDeleted;
+  accountDeleted = false;
+  return deleted;
+}

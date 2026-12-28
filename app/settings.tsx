@@ -191,7 +191,8 @@ export default function SettingsScreen() {
         <View style={styles.demoCard}>
           <Text style={styles.demoTitle}>You&apos;re using the demo</Text>
           <Text style={styles.demoText}>
-            Sample data is cleared when you leave. Create a free account to keep your own.
+            You can&apos;t get back to this sample data after you leave. Create a free account with
+            your @siue.edu email to keep your own.
           </Text>
           <Pressable
             onPress={handleCreateAccount}
@@ -421,6 +422,16 @@ export default function SettingsScreen() {
           </>
         )}
         <Row
+          icon="lock-closed"
+          iconBg={colors.muted}
+          label="Privacy"
+          styles={styles}
+          colors={colors}
+          onPress={() => router.push('/privacy')}
+          right={<Ionicons name="chevron-forward" size={14} color={colors.muted} />}
+        />
+        <Divider styles={styles} />
+        <Row
           icon="logo-github"
           iconBg={colors.muted}
           label="Source code"
@@ -440,13 +451,28 @@ export default function SettingsScreen() {
         />
       </Section>
 
-      {/* --- Sign out / Leave demo --- */}
-      <Pressable
-        onPress={handleSignOut}
-        style={({ pressed }) => [styles.card, styles.row, styles.signOutRow, pressed && styles.pressed]}
-      >
-        <Text style={styles.signOutText}>{isDemo ? 'Leave demo' : 'Sign out'}</Text>
-      </Pressable>
+      {/* --- Sign out / Leave demo, and Delete account --- */}
+      <View style={styles.card}>
+        <Pressable
+          onPress={handleSignOut}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.row, styles.signOutRow, pressed && styles.pressed]}
+        >
+          <Text style={styles.signOutText}>{isDemo ? 'Leave demo' : 'Sign out'}</Text>
+        </Pressable>
+        {!isDemo && (
+          <>
+            <Divider styles={styles} />
+            <Pressable
+              onPress={() => router.push('/delete-account')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.row, styles.signOutRow, pressed && styles.pressed]}
+            >
+              <Text style={styles.signOutText}>Delete account</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
     </ScrollView>
   );
 }

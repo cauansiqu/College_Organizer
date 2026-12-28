@@ -217,6 +217,16 @@ function RootNavigator() {
               headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
             }}
           />
+          {/* Opened from the bottom of Settings (not for demo visitors) */}
+          <Stack.Screen
+            name="delete-account"
+            options={{
+              title: 'Delete Account',
+              headerStyle: { backgroundColor: colors.headerBg },
+              headerTintColor: colors.headerText,
+              headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+            }}
+          />
           {/* Opened from the Semester section in Settings */}
           <Stack.Screen
             name="semester/new"
@@ -261,9 +271,27 @@ function RootNavigator() {
         <Stack.Protected guard={!session}>
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         </Stack.Protected>
+
+        {/* Public: open signed in or out. Keep these LAST: when a guard flips,
+            the app falls back to the first available screen, which must be
+            the tabs or the login screen. */}
+        <Stack.Screen name="auth/confirm" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="privacy"
+          options={{
+            title: 'Privacy',
+            headerStyle: { backgroundColor: colors.headerBg },
+            headerTintColor: colors.headerText,
+            headerTitleStyle: { fontFamily: fonts.display, fontWeight: '400' as const },
+          }}
+        />
       </Stack>
       </PreferencesProvider>
-      {Platform.OS === 'web' && <SpeedInsights />}
+      {/* Drops the query string: /auth/confirm has a sign-in token in it,
+          which must never reach analytics */}
+      {Platform.OS === 'web' && (
+        <SpeedInsights beforeSend={e => ({ ...e, url: e.url.split(/[?#]/)[0] })} />
+      )}
     </NavigationThemeProvider>
   );
 }

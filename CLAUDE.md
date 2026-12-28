@@ -67,11 +67,16 @@ app/                       Every screen (Expo Router: folder names = routes)
                            account/demo card, semester section, preferences
                            (appearance, week start, default cutoffs, show work
                            shifts), export, planner sync status, about links,
-                           version, sign out / leave demo
+                           version, sign out / leave demo, delete account
   export.tsx               Export assignments as CSV or .ics (from Settings)
   profile.tsx              Profile screen (from the Settings account card; not
                            for demo users): photo, name/school/major/graduation,
                            email, change password
+  privacy.tsx              Privacy page. Public: works signed in or out
+  delete-account.tsx       Delete account (from Settings; not for demo users)
+  auth/
+    confirm.tsx            Where email links land: Confirm button, new password,
+                           request a new link. Public — see "Sign-up and email"
   (auth)/
     _layout.tsx            Auth group layout — header hidden
     index.tsx              Login/signup screen (toggles between the two)
@@ -140,6 +145,8 @@ utils/preferences.test.ts  Unit tests for preferences.ts
 utils/export.ts            toCsv() / toIcs() / buildExportRows() — pure builders
 utils/export.test.ts       Unit tests for export.ts
 utils/sync.ts              isSynced() and syncLabel() — synced vs manual assignments
+utils/email.ts             isSiueEmail() and the SIUE-only message
+utils/email.test.ts        Unit tests for email.ts
 utils/profile.ts           initials(), profileSummary(), graduation term helpers
 utils/profile.test.ts      Unit tests for profile.ts
 lib/notifications.ts       Due-date reminder scheduling via expo-notifications
@@ -153,8 +160,10 @@ lib/preferences.tsx        PreferencesProvider / usePreferences() — loads and
                            saves the user_metadata preferences
 lib/saveFile.ts            saveTextFile() — download on web, share sheet on phones
 lib/authIntent.ts          One-shot flag so Settings' "Create an account" (demo)
-                           opens the auth screen in sign-up mode
+                           opens the auth screen in sign-up mode; same trick for
+                           "Your account was deleted."
 
+vercel.json                cleanUrls — see gotcha #17
 supabase/migrations/       Version-controlled schema — source of truth, see gotcha #8
 ```
 
@@ -304,6 +313,18 @@ don't need it. Metro and `tsc` accept both forms.
 sets up *receiving* shares from other apps, which this app doesn't do.
 `shareAsync()` (sending a file out) works without it.
 
+### 17. `vercel.json`'s `cleanUrls` is what makes deep links work
+The static export writes `auth/confirm.html`, and without `cleanUrls` Vercel
+answers 404 for `/auth/confirm`, which breaks every email link. `npx expo serve`
+handles this by itself, so it never shows the problem: check on a Vercel
+preview. Dynamic routes (`/course/<id>`, `/semester/<id>`) still 404 on a
+refresh, because they'd need a rewrite rule.
+
+### 18. Public screens go last in the root `Stack`
+`auth/confirm` and `privacy` sit outside both `Stack.Protected` guards. When a
+guard flips (sign in or out), the app falls back to the first available screen,
+so these must stay after `(tabs)` and `(auth)`.
+
 ---
 
 ## Current state
@@ -327,6 +348,43 @@ Supabase auth session (via `lib/supabase.ts`), the theme choice
 (`lib/showWorkShifts.tsx`) — it no longer holds any app data. Signing in as a
 different user now correctly shows that user's own (empty, unless they've
 added data) courses and assignments, not anyone else's.
+
+**Sign-up and email.** Several parts are set in the Supabase dashboard, not in
+this repo, so a new project needs them set up again.
+- **SIUE only.** `hook_siue_only_signup` (a Before User Created hook) refuses
+  new users whose email isn't exactly `@siue.edu`. **It does nothing until it's
+  turned on in Authentication → Hooks.** Users with no email and no phone are
+  demo visitors and are allowed. If the demo or sign-up breaks, turn the hook
+  off there first.
+- It only runs for NEW users. Older accounts with other emails must keep
+  working, so never add this check to log in.
+- Trigger `demo_users_siue_email_only` on `auth.users` applies the same rule when
+  an anonymous user adds an email, because that skips the hook.
+- `isSiueEmail()` in `utils/email.ts` mirrors the SQL `is_siue_email()`. Change both.
+- **Email links use the token-hash flow.** SIUE's scanner opens every link,
+  which would use up Supabase's default links. The templates (Authentication →
+  Emails → Templates) link to
+  `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` (or
+  `type=recovery`), and `verifyOtp()` runs only when the button is pressed.
+  Never call it on load.
+- The app sends two emails: confirm sign-up and reset password. Magic links are
+  only sent from the dashboard. Nothing sends change-email.
+- Links always open the website (Site URL in Authentication → URL
+  Configuration), so phone users confirm there, then log in to the app.
+- Emails are sent through custom SMTP from `college.organizer.app@gmail.com`,
+  set up in the dashboard.
+- Speed Insights URLs lose their query string in `app/_layout.tsx`, so tokens
+  never reach analytics.
+
+**Delete account.** `deleteMyAccount()` removes the avatar files through the
+storage API (SQL can't), then calls the RPC `delete_my_account()`, which deletes
+only the caller's `auth.users` row and refuses anonymous users. Every table
+cascades from there. **A new table with user data must also use
+`references auth.users(id) on delete cascade`.** The screen then cancels
+reminders and signs out with `scope: 'local'`.
+
+**Privacy page.** `app/privacy.tsx` says what is stored and who can see it.
+Update it when the app starts storing or sharing anything new.
 
 **Semesters.** Every course belongs to a semester and each user has at most
 one current one (enforced by a partial unique index).
@@ -401,8 +459,10 @@ and signed out. Never call Supabase inside the `onAuthStateChange` callback
 itself. Anonymous users get the `authenticated` role, so the existing RLS
 policies cover them with no schema change, but **anonymous sign-ins must be
 enabled in the Supabase dashboard** (Authentication → Sign In / Providers).
-Signed-out demo users are left behind in `auth.users`; clean up old
-anonymous users periodically.
+Signed-out demo users are left behind in `auth.users`. The pg_cron job
+`delete-old-demo-users` deletes anonymous users older than 7 days, every Sunday
+at 09:00 UTC (3 AM Central in winter, 4 AM in summer). Its runs are listed in
+`cron.job_run_details`.
 
 ---
 
