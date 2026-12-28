@@ -39,19 +39,36 @@ your own private copy of the sample data.
   weighted categories, and letter-grade cutoffs you can set per course.
   Percentages show one decimal, cut off instead of rounded, so the number
   always agrees with the letter
+- **Semesters**: every tab shows the current semester. "Start new semester"
+  moves the old one into **Past semesters**, with a credit-weighted GPA for
+  each semester and overall (counting only what's in the app). Scores and an
+  official final grade can still be edited there, but courses and assignments
+  can't be added, renamed, or deleted
 - **Due-date reminders** in the native iOS and Android build (5, 3, and 1
   days before, plus the morning it's due)
+- **Settings** behind a gear on every tab: account, semesters, appearance,
+  preferences, export, planner sync status, feedback, version, and sign out,
+  which used to be on Home
+- **Profile** with name, school, major, graduation term, and a photo, plus
+  changing the password. Demo visitors don't have one
+- **Preferences that follow the account** between phone and laptop: which day
+  the month calendar starts on, and default grade cutoffs for new courses
+- **Export** assignments to a spreadsheet (CSV) or calendar file (.ics), for
+  the current semester or all of them
+- **Planner sync status** that turns amber when the outside sync hasn't run
+  recently
 - **Accounts** with email and password, email confirmation, and light and
   dark themes
 - **Demo mode** using anonymous sign-in and seeded sample data, including
-  plan tasks and work shifts
+  plan tasks, work shifts, and a past semester where an official grade
+  replaces the calculated one
 
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
 | App | Expo SDK 58 (React Native) + Expo Router, TypeScript in strict mode |
-| Backend | Supabase: Postgres, Auth, Row Level Security |
+| Backend | Supabase: Postgres, Auth, Storage, Row Level Security |
 | Notifications | `expo-notifications`, scheduled on the device |
 | Web hosting | Vercel |
 | CI | GitHub Actions: type-check, lint and tests on every pull request and push to `main` |
@@ -62,8 +79,8 @@ your own private copy of the sample data.
 app/            Screens (Expo Router: folder names become routes)
 components/     Shared UI: assignment form, calendar, date picker, modals
 storage/        storage.ts, the one file every screen goes through for data
-lib/            Supabase client, reminder scheduling, demo seeding
-utils/          Date parsing, grade math, plan helpers, cross-platform alerts
+lib/            Supabase client, reminders, preferences, file saving, demo seeding
+utils/          Dates, grade and GPA math, plan helpers, export builders, alerts
 supabase/       Version-controlled SQL migrations
 ```
 
@@ -72,24 +89,49 @@ supabase/       Version-controlled SQL migrations
 with on-device storage only. Moving it to Supabase meant rewriting the inside
 of that one file while the screens stayed the same.
 
+**Semesters through the same seam.** `getCourses()`, `getAssignments()`,
+`getCategories()` and `getPlanTasks()` filter to the current semester in the
+query, so the tabs didn't need to know semesters exist. The database guards
+the rest: a partial unique index allows at most one current semester per
+user, a trigger puts courses inserted by SQL into it, and the
+`start_new_semester` function switches semesters in one transaction.
+
 **Security enforced by the database.** Each table has Row Level Security
 policies limiting every read and write to `auth.uid() = user_id`. The
 publishable key ships in the client by design, so the policies are what keep
 one user's data from another, not the app code.
 
+**Private profile photos.** Photos live in a private storage bucket whose
+policies limit each user to their own folder, and they're shown through
+signed URLs that expire after an hour. Each one is cropped to a square and
+resized before upload.
+
 **Schema in version control.** The tables were first created by hand in the
 dashboard, and the documented schema drifted from the real one. Schema
 changes now go through SQL files in `supabase/migrations/`.
 
+**Testing a migration before applying it.** The semesters migration first ran
+against the live database inside a transaction that always rolls back. It
+checked the RLS policies, the trigger, the switch function, and the delete
+rules, and was applied only after every check passed.
+
+**Preferences without a migration.** Week start and default cutoffs are
+stored in the Supabase auth user's metadata, where an update merges with
+what's already there. A change shows immediately and rolls back if saving
+fails.
+
 **Planner data from outside the app.** The app only reads the planner tables,
 apart from checking off tasks. A separate sync job that I run outside this
-repo writes them, under the same RLS policies.
+repo writes them with SQL. It has no logged-in user, so RLS doesn't limit it
+and every row it writes has to name its owner. It only uses the current
+semester's courses and never creates semesters or courses. The app still
+reads those rows through RLS, and Settings warns when the sync goes stale.
 
 **Demo mode.** "Try the demo" signs the visitor in as an anonymous Supabase
 user. The root layout holds a loading state while it seeds sample courses,
-assignments, plan tasks and shifts, with dates relative to today, so the app
-never opens empty. Anonymous users get their own `user_id`, so the same RLS
-policies isolate each visitor's copy.
+assignments, plan tasks and shifts, with dates relative to today, plus one
+finished semester, so the app never opens empty. Anonymous users get their
+own `user_id`, so the same RLS policies isolate each visitor's copy.
 
 ## Problems I ran into
 
@@ -113,6 +155,15 @@ policies isolate each visitor's copy.
   I now open the built site in a browser after every upgrade.
 - **Date picker saving the wrong day.** It turned dates into text in UTC, so
   in the evening it saved tomorrow's date, and cancelling it set today's date.
+- **Every preference tap rescheduling all reminders.** The reminder effect
+  depended on the whole session object, which is replaced on every user
+  update and token refresh. It now depends on the user id.
+- **A delete rule that could block deleting users.** I first planned
+  `on delete restrict` to protect semesters that still have courses. Deleting
+  a user cascades to both tables, and `restrict` could refuse if it reached
+  the semester first. `no action` protects the same way but checks at the end
+  of the statement. I switched during review, and the dry run confirmed that
+  deleting a user works.
 
 [`CLAUDE.md`](./CLAUDE.md) has the full list with details.
 
@@ -150,13 +201,15 @@ npm test
 
 ## Limitations and what's next
 
-- Automated tests cover the grade math and percentage display. Everything
-  else rests on the type-checker, lint, and manual testing.
+- Automated tests, run in CI, cover grade math, semester names and GPA,
+  export, preferences, sync status, and profile helpers. Screens are still
+  checked by hand.
 - The native app isn't published to the app stores, so on a phone the live
   version is the website.
-- Reminders are local to the device and don't run on web.
-- Next: a standalone mobile build, and making native reminders stay in sync
-  when assignments change on the web.
+- Reminders are local to the device and don't run on web. A change made on
+  the web only reaches a phone's reminders the next time the app starts there.
+- Next: a standalone mobile build, syncing assignments for each new semester,
+  and updating the Expo packages that `expo-doctor` flags as behind.
 
 ## About
 
