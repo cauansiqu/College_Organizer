@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '../../lib/supabase';
-import { consumeSignupRequest } from '../../lib/authIntent';
+import { consumeAccountDeleted, consumeSignupRequest } from '../../lib/authIntent';
 import { notify } from '../../utils/alerts';
+import { isSiueEmail, SIUE_ONLY_MESSAGE } from '../../utils/email';
 import { fonts, type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 
@@ -18,6 +20,8 @@ export default function AuthScreen() {
   const [mode, setMode] = useState<'login' | 'signup'>(() =>
     consumeSignupRequest() ? 'signup' : 'login',
   );
+  // True when this screen opened because the account was just deleted
+  const [accountDeleted] = useState(consumeAccountDeleted);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -43,6 +47,13 @@ export default function AuthScreen() {
       return;
     }
 
+    // Sign-up only: accounts made before this rule keep logging in. The
+    // server checks again (hook_siue_only_signup).
+    if (mode === 'signup' && !isSiueEmail(email)) {
+      notify('Sign up failed', SIUE_ONLY_MESSAGE);
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (mode === 'login') {
@@ -56,7 +67,7 @@ export default function AuthScreen() {
           // GoTrue's message for this case is terse — give a clearer nudge.
           const message =
             error.message === 'Email not confirmed'
-              ? 'Please confirm your email first — check your inbox for the confirmation link.'
+              ? 'Please confirm your email first. Check your inbox and Junk folder for the confirmation link.'
               : error.message;
           notify('Login failed', message);
         }
@@ -120,7 +131,7 @@ export default function AuthScreen() {
                 </Text>
               </View>
               <Text style={styles.spamHint}>
-                Didn&apos;t get it? Check your spam folder — delivery can take a minute.
+                Didn&apos;t get it? Check your Junk folder and mark it as Not junk.
               </Text>
               <Pressable style={styles.submitBtn} onPress={backToLogin}>
                 <Text style={styles.submitText}>Back to Log In</Text>
@@ -128,11 +139,16 @@ export default function AuthScreen() {
             </>
           ) : (
             <>
+              {accountDeleted && (
+                <View style={styles.callout}>
+                  <Text style={styles.calloutText}>Your account was deleted.</Text>
+                </View>
+              )}
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Email</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="you@example.com"
+                  placeholder={mode === 'signup' ? 'you@siue.edu' : 'you@example.com'}
                   placeholderTextColor={colors.muted}
                   value={email}
                   onChangeText={setEmail}
@@ -140,6 +156,9 @@ export default function AuthScreen() {
                   autoCorrect={false}
                   keyboardType="email-address"
                 />
+                {mode === 'signup' && (
+                  <Text style={styles.hint}>Only @siue.edu emails can sign up right now.</Text>
+                )}
               </View>
 
               <View style={styles.fieldGroup}>
@@ -187,6 +206,14 @@ export default function AuthScreen() {
                 </Text>
               </Pressable>
 
+              {mode === 'login' && (
+                <Pressable
+                  onPress={() => router.push({ pathname: '/auth/confirm', params: { type: 'recovery' } })}
+                >
+                  <Text style={styles.toggleText}>Forgot password?</Text>
+                </Pressable>
+              )}
+
               {/* Secondary path: explore with sample data, no account needed */}
               <View style={styles.divider} />
               <Pressable
@@ -201,6 +228,9 @@ export default function AuthScreen() {
           )}
         </View>
       </View>
+      <Pressable onPress={() => router.push('/privacy')} hitSlop={8}>
+        <Text style={styles.toggleText}>Privacy</Text>
+      </Pressable>
     </View>
   );
 }

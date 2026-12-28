@@ -871,3 +871,34 @@ export async function getAvatarUrl(path: string): Promise<string | null> {
     }
     return data.signedUrl;
 }
+
+// --- ACCOUNT ---
+
+// Permanently deletes the signed-in user's account. Photos go first: once the
+// user is gone, nobody has permission to remove them. If that step fails,
+// nothing else is deleted; if the second fails, only the photo is gone (the
+// app shows initials instead), so the account keeps working either way.
+export async function deleteMyAccount(): Promise<void> {
+    const userId = await currentUserId();
+    const bucket = supabase.storage.from(AVATAR_BUCKET);
+
+    // The whole folder, not just avatar_path: replaced photos are deleted
+    // best-effort, so an old file can still be there.
+    const { data: files, error: listError } = await bucket.list(userId, { limit: 1000 });
+    if (listError) throw listError;
+    if (files.length > 0) {
+        const { data: removed, error } = await bucket.remove(files.map((f) => `${userId}/${f.name}`));
+        if (error) throw error;
+        // A blocked delete isn't an error, it just removes fewer files
+        if (removed.length < files.length) throw new Error("Could not remove your photo.");
+    }
+
+    // One transaction: the auth user and, by cascade, every row they own
+    const { error } = await supabase.rpc("delete_my_account");
+    if (error) {
+        // The connection may have dropped after the delete went through, so
+        // ask the server before reporting a failure.
+        const { error: userError } = await supabase.auth.getUser();
+        if (userError?.code !== "user_not_found") throw error;
+    }
+}
