@@ -908,6 +908,16 @@ export async function getCalendarConnections(): Promise<CalendarConnection[]> {
     }));
 }
 
+// Syncs the signed-in user's Moodle calendar now. Returns how many seconds are
+// left to wait if they synced too recently, or 0 if it ran. How it went
+// (including Moodle problems) is in getCalendarConnections().
+export async function syncMoodleNow(): Promise<number> {
+    const { data, error } = await supabase.functions.invoke("sync-moodle", { method: "POST" });
+    // A plain message: the real error is technical, like "non-2xx status code"
+    if (error) throw new Error("Check your connection and try again.");
+    return data?.status === "wait" ? Number(data.wait_seconds) : 0;
+}
+
 // Saves or replaces the Moodle link. Pass the url from parseMoodleLink().
 export async function setMoodleLink(url: string): Promise<void> {
     const { error } = await supabase.rpc("set_moodle_link", { p_url: url });

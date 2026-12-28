@@ -16,7 +16,7 @@ const SECTIONS: { title: string; points: string[] }[] = [
       'Your email, and your password in scrambled (hashed) form. Nobody can read it, including me.',
       'What you add: courses, assignments, grades, semesters, and your profile and photo if you fill them in.',
       'Your preferences, like which day your week starts on.',
-      'If you connect Moodle, your calendar link, so the app can read your deadlines. Disconnect deletes it.',
+      "If you connect Moodle, your calendar link, so the app can read your deadlines, and which synced items you deleted, so they don't come back. Disconnect deletes the link.",
       'Basic sign-in records, like the time, IP address and browser, and page speed measurements for the website.',
     ],
   },

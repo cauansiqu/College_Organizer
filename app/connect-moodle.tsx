@@ -8,11 +8,13 @@ import { useTheme } from '../context/ThemeContext';
 import { supabase } from '../lib/supabase';
 import {
   disconnectCalendar, getCalendarConnections, getCurrentSemester, setMoodleLink,
+  syncMoodleNow,
 } from '../storage/storage';
 import type { CalendarConnection } from '../types';
 import { confirmDestructive, notify } from '../utils/alerts';
 import {
-  connectionLabel, foundLabel, lastSyncedText, moodleSite, parseMoodleLink, semesterTerm, termLabel,
+  connectionLabel, foundLabel, lastSyncedText, moodleSite, parseMoodleLink, semesterProblem,
+  semesterTerm, syncWaitText, termLabel,
 } from '../utils/moodle';
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -31,6 +33,7 @@ export default function ConnectMoodleScreen() {
   const [link, setLink] = useState('');
   const [replacing, setReplacing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -55,6 +58,22 @@ export default function ConnectMoodleScreen() {
     })();
   }, [attempt]);
 
+  async function handleSync() {
+    setBusy(true);
+    setSyncing(true);
+    try {
+      const wait = await syncMoodleNow();
+      if (wait > 0) notify('Just synced', syncWaitText(wait));
+      const connections = await getCalendarConnections();
+      setConnection(connections.find(c => c.provider === 'moodle') ?? null);
+    } catch (e) {
+      notify('Could not sync', reasonOf(e));
+    } finally {
+      setSyncing(false);
+      setBusy(false);
+    }
+  }
+
   async function handleSave() {
     const parsed = parseMoodleLink(link);
     if (!parsed.ok) {
@@ -74,9 +93,11 @@ export default function ConnectMoodleScreen() {
       });
     } catch (e) {
       notify('Could not save your link', reasonOf(e));
-    } finally {
       setBusy(false);
+      return;
     }
+    // Separate from saving: if this fails, the link is still saved
+    await handleSync();
   }
 
   function handleDisconnect() {
@@ -180,13 +201,22 @@ export default function ConnectMoodleScreen() {
         </>
       ) : (
         <>
+          <Text style={styles.note}>Syncs every 6 hours. New courses are added for you.</Text>
           <Pressable
-            onPress={() => setReplacing(true)}
+            onPress={handleSync}
             disabled={busy}
             accessibilityRole="button"
             style={({ pressed }) => [styles.button, styles.primaryBtn, (pressed || busy) && styles.dimmed]}
           >
-            <Text style={styles.primaryText}>Replace link</Text>
+            <Text style={styles.primaryText}>{syncing ? 'Syncing…' : 'Sync now'}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setReplacing(true)}
+            disabled={busy}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.button, styles.outlineBtn, (pressed || busy) && styles.dimmed]}
+          >
+            <Text style={styles.outlineText}>Replace link</Text>
           </Pressable>
           <Pressable
             onPress={handleDisconnect}
@@ -213,6 +243,9 @@ function ConnectionStatus({ connection, semesterName, styles }: {
   const currentTerm = semesterTerm(semesterName);
   // A custom semester name can't be compared, so it gets no note
   const wrongSemester = currentTerm !== null && currentTerm !== connection.term;
+  // The last sync may have said the same thing already
+  const alreadySaid = connection.lastStatus === 'error' && !!connection.term
+    && connection.lastError === semesterProblem(connection.term, semesterName);
 
   const rows = [
     { label: 'Status', value: status.label, problem: status.problem },
@@ -232,16 +265,12 @@ function ConnectionStatus({ connection, semesterName, styles }: {
         ))}
       </View>
 
-      {/* TEMPORARY: remove when the sync job ships */}
-      {connection.lastStatus === 'never' && (
-        <Text style={styles.note}>Your link is saved. Syncing starts in an upcoming update.</Text>
-      )}
       {connection.lastStatus === 'error' && !!connection.lastError && (
         <View style={styles.warning}>
           <Text style={styles.warningText}>{connection.lastError}</Text>
         </View>
       )}
-      {wrongSemester && (
+      {wrongSemester && !alreadySaid && (
         <View style={styles.warning}>
           <Text style={styles.warningText}>
             This link is for {linkTerm}, but your current semester is {semesterName}. Paste the new

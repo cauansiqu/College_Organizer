@@ -8,10 +8,11 @@ import { type ThemeColors } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 import {
   ensureCurrentSemester, getCalendarConnections, getSemesterData, startNewSemester,
+  syncMoodleNow,
 } from '../../storage/storage';
 import { notify } from '../../utils/alerts';
 import { isAssignmentGraded } from '../../utils/grades';
-import { semesterTerm, termLabel } from '../../utils/moodle';
+import { semesterTerm, syncWaitText, termLabel } from '../../utils/moodle';
 import { SEMESTER_NAME_MAX, semesterFormError, suggestNextTermName } from '../../utils/semesters';
 
 type Unscored = { id: string; name: string; count: number };
@@ -62,6 +63,19 @@ export default function NewSemesterScreen() {
       .catch(e => console.warn('Could not load calendar connections:', e));
   }, []);
 
+  // A link for the new semester couldn't sync until now. Never throws: the
+  // semester has already started, so a sync problem must not look like it failed.
+  async function syncIfMatching(): Promise<string | null> {
+    if (!moodleTerm || semesterTerm(name) !== moodleTerm) return null;
+    const where = 'Use Sync now in Settings → Connected calendars.';
+    try {
+      const wait = await syncMoodleNow();
+      return wait > 0 ? `${syncWaitText(wait)} ${where}` : null;
+    } catch {
+      return where;
+    }
+  }
+
   async function handleStart() {
     const problem = semesterFormError(name, startDate, endDate);
     if (problem) {
@@ -71,8 +85,10 @@ export default function NewSemesterScreen() {
     setSaving(true);
     try {
       await startNewSemester(name, startDate || null, endDate || null);
+      const syncNote = await syncIfMatching();
       // Back to the tabs. They reload on focus, so they show the new semester.
       router.dismissTo('/');
+      if (syncNote) notify('Moodle is not synced yet', syncNote);
     } catch (e) {
       notify('Could not start the semester', e instanceof Error ? e.message : String(e));
       setSaving(false);

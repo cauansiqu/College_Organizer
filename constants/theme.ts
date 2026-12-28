@@ -132,7 +132,8 @@ export const fonts = {
 };
 
 // The palette a course color is picked from (Add/Edit course, demo seed data).
-// Same in both themes.
+// Same in both themes. sync_save_result (supabase/migrations) has the same list
+// for courses the Moodle sync creates: change both.
 export const courseColors = ['#4A90E2', '#E74C3C', '#2ECC71', '#F39C12', '#9B59B6', '#1ABC9C'];
 
 // Same in both themes, so this can stay a static constant.

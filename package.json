@@ -9,7 +9,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint . --max-warnings 0",
-    "test": "node --test \"utils/**/*.test.ts\""
+    "test": "node --test \"utils/**/*.test.ts\" \"supabase/functions/**/*.test.ts\""
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
